@@ -1,15 +1,15 @@
 /* Data-only Brawl Stars adapter. It intentionally does not alter the UI. */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.BrawlStarsData = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
   function cleanTag(tag) {
     if (typeof tag !== 'string') throw new TypeError('El tag del jugador debe ser texto.');
     const value = tag.trim().replace(/^#/, '').toUpperCase();
-    if (!value || !/^[0289PYLQGRJCUV]+$/.test(value)) throw new TypeError('El tag de jugador no tiene un formato válido.');
+    if (!value || !/^[0289PYLQGRJCUV]{1,20}$/.test(value)) throw new TypeError('El tag de jugador no tiene un formato válido.');
     return value;
   }
 
@@ -77,30 +77,70 @@
     });
   }
 
-  async function requestJson(pathname, options, fallbackMessage) {
-    const baseUrl = (options?.baseUrl || '').replace(/\/$/, '');
-    if (!baseUrl) throw new Error('Configura la URL del servidor Brawl Stars antes de consultar.');
-    const response = await (options?.fetch || fetch)(`${baseUrl}${pathname}`, { headers: options?.token ? { Authorization: `Bearer ${options.token}` } : {}, signal: AbortSignal.timeout(12_000) });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(body.message || fallbackMessage);
-      error.status = response.status;
-      error.code = body.code || 'API_ERROR';
-      throw error;
+  function battleTime(value) {
+    if (typeof value !== 'string') return NaN;
+    const compact = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\.\d{1,3})?Z$/.exec(value);
+    return Date.parse(compact ? `${compact[1]}-${compact[2]}-${compact[3]}T${compact[4]}:${compact[5]}:${compact[6]}${compact[7] || ''}Z` : value);
+  }
+
+  function roster(players) {
+    try { return players.map(player => cleanTag(player.tag)).sort().join(','); }
+    catch { return ''; }
+  }
+
+  function battleKey(battle) {
+    const time = battleTime(battle.battleTime);
+    const groups = (battle.teams || []).map(roster).sort();
+    if (!Number.isFinite(time) || groups.length < 2 || groups.some(group => !group)) return null;
+    const flat = groups.join(',').split(',');
+    if (new Set(flat).size !== flat.length) return null;
+    return [time, ...groups].join('|');
+  }
+
+  function battleReports(battle) {
+    const reports = battle.reports || [];
+    return reports.length ? reports : battle.playerTag ? [{ tag: battle.playerTag, result: battle.result }] : [];
+  }
+
+  function mergeBattles(items, limit = 300) {
+    const byKey = new Map();
+    for (const battle of items) {
+      const time = battleTime(battle.battleTime);
+      if (!Number.isFinite(time)) continue;
+      const key = battleKey(battle) || 'partial|' + time + '|' + (battle.playerTag || roster(battle.participants || []));
+      const prior = byKey.get(key);
+      const reports = [...new Map([...battleReports(prior || {}), ...battleReports(battle)]
+        .filter(report => report.tag).map(report => [report.tag, report])).values()];
+      byKey.set(key, { ...battle, ...prior,
+        mode: prior?.mode || battle.mode, map: prior?.map || battle.map,
+        starPlayer: prior?.starPlayer?.available ? prior.starPlayer : battle.starPlayer,
+        reports
+      });
     }
-    return body;
+    return [...byKey.values()].sort((a, b) => battleTime(b.battleTime) - battleTime(a.battleTime)).slice(0, limit);
+  }
+
+  function formatBattleTime(value) {
+    const time = battleTime(value);
+    return Number.isFinite(time) ? new Date(time).toLocaleString('es-ES') : '—';
+  }
+
+  function requireTransport(options) {
+    if (typeof options?.request === 'function') return options.request;
+    if (root.BrawlConnection) return root.BrawlConnection.request;
+    throw new Error('Abre «Brawl Stars API» e inicia sesión primero.');
   }
 
   async function loadPlayer(tag, options) {
     const normalizedTag = cleanTag(tag);
-    const body = await requestJson(`/api/brawl-stars/players/${encodeURIComponent(normalizedTag)}`, options, 'No se encontró el jugador.');
+    const body = await requireTransport(options)(normalizedTag, 'profile');
     if (typeof body?.name !== 'string' || !body.name.trim()) throw new Error('La API no devolvió el nombre del jugador.');
     return { ...body, tag: body.tag || `#${normalizedTag}`, name: body.name.trim() };
   }
 
   async function loadPlayerBattleLog(tag, options) {
     const normalizedTag = cleanTag(tag);
-    const body = await requestJson(`/api/brawl-stars/players/${encodeURIComponent(normalizedTag)}/battlelog`, options, 'No se pudo obtener el historial de Brawl Stars.');
+    const body = await requireTransport(options)(normalizedTag, 'battlelog');
     const battles = normalizeBattleLog(body);
     if (typeof options?.onData === 'function') options.onData(battles);
     if (typeof root?.dispatchEvent === 'function' && typeof root.CustomEvent === 'function') {
@@ -109,5 +149,5 @@
     return battles;
   }
 
-  return { cleanTag, normalizeBattleLog, loadPlayer, loadPlayerBattleLog };
+  return { cleanTag, normalizeBattleLog, loadPlayer, loadPlayerBattleLog, battleTime, battleKey, battleReports, mergeBattles, formatBattleTime, roster };
 });

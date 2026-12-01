@@ -2,14 +2,12 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { createProxyServer } = require('./server');
+const { createSiteServer } = require('./server');
 
-const server = createProxyServer();
-let base;
+const server = createSiteServer();
 
 before(async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
 });
 
 after(async () => {
@@ -34,9 +32,9 @@ test('el chequeo de salud responde y añade cabeceras de seguridad', async () =>
   assert.equal(response.headers['referrer-policy'], 'no-referrer');
 });
 
-test('exige el token en cada petición', async () => {
+test('retira la antigua ruta del proxy', async () => {
   const response = await request('/api/brawl-stars/players/2R20PL0UR');
-  assert.equal(response.status, 401);
+  assert.equal(response.status, 404);
 });
 
 test('solo concede CORS al origen permitido', async () => {

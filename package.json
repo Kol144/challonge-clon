@@ -1,9 +1,13 @@
 {
-  "name": "bracket-brawl-api-proxy",
+  "name": "bracket-brawl",
   "version": "1.0.0",
   "private": true,
-  "description": "Proxy seguro y adaptador de datos para la API oficial de Brawl Stars.",
-  "scripts": { "start": "node server.js", "test": "node --test" },
-  "engines": { "node": ">=18.0.0" }
+  "description": "Web de torneos con integración de Brawl Stars en Supabase.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
 }
-

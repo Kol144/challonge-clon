@@ -1,0 +1,2 @@
+[functions.brawl-api]
+verify_jwt = true

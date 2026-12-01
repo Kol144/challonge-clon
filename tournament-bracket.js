@@ -559,24 +559,52 @@
 
   // --- Datos de la API ---
 
-  function findApiBattle(tournament, match, teamById, cleanTag) {
-    const firstTeam = teamById(match.teamIds[0]);
-    const secondTeam = teamById(match.teamIds[1]);
-    if (!firstTeam || !secondTeam) return null;
-    const tagSet = team => new Set((team.playerTags || []).map(tag => {
-      try { return cleanTag(tag); } catch { return ''; }
-    }).filter(Boolean));
-    const firstTags = tagSet(firstTeam);
-    const secondTags = tagSet(secondTeam);
-    const contains = (players, tags) => players.some(player => {
-      try { return tags.has(cleanTag(player.tag)); } catch { return false; }
+  function battleCandidates(tournament, match, api) {
+    const start = Math.max(api.battleTime(tournament.startedAt), api.battleTime(match.apiStartedAt));
+    if (!Number.isFinite(start)) return [];
+    const rosters = match.apiRosters || match.teamIds.map(id => api.roster(
+      (tournament.teams.find(team => team.id === id)?.playerTags || []).map(tag => ({ tag }))
+    ));
+    if (rosters.some(roster => !roster) || rosters[0] === rosters[1]) return [];
+    const recorded = new Set((tournament.rounds || []).flatMap(round =>
+      round.matches.flatMap(item => (item.apiGames || []).map(game => game.key))
+    ));
+    const comparable = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const candidates = [];
+    for (const battle of tournament.apiBattles || []) {
+      const key = api.battleKey(battle);
+      if (!key || recorded.has(key) || api.battleTime(battle.battleTime) < start || battle.teams.length !== 2) continue;
+      if (battle.type && !['friendly', 'friendlybattle'].includes(comparable(battle.type))) continue;
+      if (match.apiMap && comparable(match.apiMap) !== comparable(battle.map)) continue;
+      if (match.apiMode && comparable(match.apiMode) !== comparable(battle.mode)) continue;
+      const groups = battle.teams.map(team => api.roster(team));
+      if (!rosters.every(roster => groups.includes(roster))) continue;
+      const winners = new Set();
+      for (const report of api.battleReports(battle)) {
+        let tag;
+        try { tag = api.cleanTag(report.tag); } catch { continue; }
+        const side = rosters.findIndex(roster => roster.split(',').includes(tag));
+        if (side >= 0 && report.result === 'victory') winners.add(match.teamIds[side]);
+        if (side >= 0 && report.result === 'defeat') winners.add(match.teamIds[1 - side]);
+        if (side >= 0 && report.result === 'draw') winners.add(null);
+      }
+      candidates.push({ key, battle, winnerId: winners.size === 1 ? [...winners][0] : null, known: winners.size === 1 });
+    }
+    return candidates.sort((a, b) => api.battleTime(b.battle.battleTime) - api.battleTime(a.battle.battleTime));
+  }
+
+  function recordApiBattle(tournament, roundIndex, matchIndex, key, api) {
+    const match = tournament.rounds?.[roundIndex]?.matches?.[matchIndex];
+    if (!match || match.bye || roundLocked(tournament, roundIndex) || match.winnerId || match.draw) return false;
+    const candidate = battleCandidates(tournament, match, api).find(item => item.key === key);
+    if (!candidate?.known || !candidate.battle.type) return false;
+    match.apiGames ||= [];
+    if (match.apiGames.length >= 30) return false;
+    match.apiGames.push({
+      key, winnerId: candidate.winnerId, battleTime: candidate.battle.battleTime,
+      mode: candidate.battle.mode, map: candidate.battle.map
     });
-    return (tournament.apiBattles || []).filter(battle => {
-      const teams = Array.isArray(battle.teams) ? battle.teams : [];
-      if (teams.length < 2 || !firstTags.size || !secondTags.size) return false;
-      return teams.some((group, index) => contains(group, firstTags) && teams.some((other, otherIndex) => otherIndex !== index && contains(other, secondTags))) ||
-        teams.some((group, index) => contains(group, secondTags) && teams.some((other, otherIndex) => otherIndex !== index && contains(other, firstTags)));
-    }).sort((left, right) => String(right.battleTime || '').localeCompare(String(left.battleTime || '')))[0] || null;
+    return true;
   }
 
   function displayMode(mode) {
@@ -604,7 +632,24 @@
     const teamById = id => tournament.teams.find(team => team.id === id);
     const one = teamById(match.teamIds[0]);
     const two = teamById(match.teamIds[1]);
-    const battle = findApiBattle(tournament, match, teamById, options.cleanTag);
+    const api = options.api;
+    const candidates = api ? battleCandidates(tournament, match, api) : [];
+    const battle = candidates[0]?.battle;
+    const reviewLocked = roundLocked(tournament, roundIndex) || match.winnerId || match.draw;
+    const games = match.apiGames || [];
+    const tally = match.teamIds.map(id => games.filter(game => game.winnerId === id).length);
+    const review = !tournament.startedAt || reviewLocked ? '' : !match.apiStartedAt
+      ? '<section class="winner-choice"><label>Modo oficial (opcional) <input data-api-mode placeholder="brawlBall" maxlength="40"></label> <label>Mapa (opcional) <input data-api-map maxlength="60"></label> <button type="button" class="winner-choice-reset" data-start-api-match>EMPEZAR SEGUIMIENTO DEL CRUCE</button></section>'
+      : '<section class="winner-choice"><div class="winner-choice-heading">PARTIDAS PENDIENTES DE REVISIÓN</div>' +
+        (candidates.length ? candidates.slice(0, 10).map(item =>
+          '<p>' + escape(api.formatBattleTime(item.battle.battleTime)) + ' · ' + escape(item.battle.map || 'Mapa sin datos') +
+          ' · ' + escape(item.known ? (item.winnerId ? teamById(item.winnerId).name : 'Empate') : 'Resultado sin confirmar') +
+          (item.known && item.battle.type ? ' <button type="button" class="winner-choice-reset" data-confirm-api-game="' + escape(item.key) + '">CONTABILIZAR PARTIDA</button>' : '') + '</p>'
+        ).join('') : '<p>Esperando una partida amistosa con las dos alineaciones completas.</p>') + '</section>';
+    const confirmed = games.length ? '<p class="match-api-source">Partidas confirmadas · ' +
+      escape(one.name) + ' ' + tally[0] + ' – ' + tally[1] + ' ' + escape(two.name) +
+      (games.some(game => !game.winnerId) ? ' · Empates: ' + games.filter(game => !game.winnerId).length : '') +
+      ' · Guarda el marcador de la serie en el formulario de arriba.</p>' : '';
     const fallbackGroup = team => (team.players || []).map((name, index) => ({
       name,
       tag: team.playerTags?.[index] || null,
@@ -623,7 +668,7 @@
       ? 'No se ha encontrado en el historial una batalla entre estos dos equipos. Los datos aparecerán cuando la partida esté registrada en Brawl Stars.'
       : 'Conecta la API desde el menú Brawl Stars API para vincular las selecciones del historial a este enfrentamiento.');
     const meta = battle
-      ? '<div class="match-api-meta"><span><small>MODO</small><strong>' + escape(displayMode(battle.mode)) + '</strong></span><span><small>MAPA</small><strong>' + escape(battle.map || 'Sin datos') + '</strong></span><span><small>HISTORIAL</small><strong>' + escape(battle.battleTime || 'Partida encontrada') + '</strong></span></div>'
+      ? '<div class="match-api-meta"><span><small>MODO</small><strong>' + escape(displayMode(battle.mode)) + '</strong></span><span><small>MAPA</small><strong>' + escape(battle.map || 'Sin datos') + '</strong></span><span><small>HISTORIAL</small><strong>' + escape(api.formatBattleTime(battle.battleTime)) + '</strong></span></div>'
       : '<div class="match-api-empty"><strong>' + escape(emptyTitle) + '</strong><p>' + escape(emptyMessage) + '</p></div>';
     const players = groups.map((group, groupIndex) => '<section class="match-player-team"><h3>' + escape(groupNames[groupIndex] || (groupIndex === 0 ? one.name : two.name)) + '</h3>' +
       (group.length ? group.map(player => '<div class="match-player"><span>' + escape(withoutAccents(player.name || 'Jugador')) + (player.isStarPlayer ? '<b class="star-player-badge" title="Jugador estrella">★ ESTELAR</b>' : '') + '</span><small>' + escape(player.tag || '') + '</small><strong>' + escape(withoutAccents(player.brawler || 'Brawler sin datos')) + '</strong></div>').join('') : '<p class="match-no-players">Sin jugadores registrados en la API.</p>') + '</section>').join('');
@@ -642,9 +687,14 @@
       '<label><span>' + escape(two.name) + '</span><input type="number" min="0" max="' + target + '" step="1" inputmode="numeric" value="' + (match.scores?.[1] ?? '') + '" data-score-index="1" ' + (locked ? 'disabled' : '') + '></label></div>' +
       '<button type="button" class="winner-choice-reset" data-save-score ' + (locked ? 'disabled' : '') + '>GUARDAR MARCADOR</button>' +
       '<small>' + escape(drawHint) + ' Gana quien llegue a ' + target + '.</small></section>';
-    root.innerHTML = '<div class="match-detail-versus"><span>' + escape(one.name) + '</span><b>VS</b><span>' + escape(two.name) + '</span></div>' + winnerChoice + scoreEditor + meta +
-      '<div class="match-api-source">' + (battle ? 'Datos encontrados en el historial de Brawl Stars' : 'Selecciones y jugador estrella pendientes de los datos de la partida') + '</div>' +
+    root.innerHTML = '<div class="match-detail-versus"><span>' + escape(one.name) + '</span><b>VS</b><span>' + escape(two.name) + '</span></div>' + winnerChoice + scoreEditor + review + confirmed + meta +
+      '<div class="match-api-source">' + (battle ? 'Posible partida del cruce · pendiente de revisión' : 'Selecciones y jugador estrella pendientes de los datos de la partida') + '</div>' +
       '<div class="match-player-grid">' + players + '</div>';
+    root.querySelector('[data-start-api-match]')?.addEventListener('click', () =>
+      options.onApiStart?.(root.querySelector('[data-api-mode]').value, root.querySelector('[data-api-map]').value));
+    root.querySelectorAll('[data-confirm-api-game]').forEach(button => {
+      button.onclick = () => options.onApiConfirm?.(button.dataset.confirmApiGame);
+    });
     root.querySelectorAll('[data-winner-id]:not([disabled])').forEach(button => {
       button.onclick = () => options.onWinnerSelected?.(button.dataset.winnerId);
     });
@@ -696,7 +746,7 @@
         const cardClass = 'match' + (round.isFinal ? ' final-card' : '') + (match.isBronze ? ' bronze-card' : '') + (!two ? ' bye-match' : '') + (match.draw ? ' draw-match' : '');
         const teamRow = team => {
           const isWinner = match.winnerId === team?.id;
-          const crown = isWinner ? '<img class="winner-crown" src="/assets/corona-estelar.png" alt="" aria-hidden="true">' : '';
+          const crown = isWinner ? '<img class="winner-crown" src="./assets/corona-estelar.png" alt="" aria-hidden="true">' : '';
           return '<div class="team-row' + (isWinner ? ' winner' : '') + (loserId === team?.id ? ' eliminated' : '') + '"><span class="team-name">' + (team ? escape(team.name) : 'Por decidir') + crown + '</span>' + (isWinner ? '<small class="winner-label">GANADOR</small>' : '') + '</div>';
         };
         const hint = two
@@ -744,6 +794,7 @@
     createRoundRobinRounds, createGroupRounds, createPlayoffRound, createSwissRound, swissRoundLimit,
     setWinner, clearWinner, setScore, advanceRound, updateRecords, normalizeScoring, normalizeFormat, normalizeBestOf,
     seriesTarget, rankTeams, rankTeamsOf, championOf, prepareRounds, matchDecided,
+    roundLocked, battleCandidates, recordApiBattle,
     FORMATS, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails
   };
 });
