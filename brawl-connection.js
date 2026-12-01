@@ -5,7 +5,7 @@
   const storageKey = 'bracket-brawl-supabase-public-key';
   const publicKeyPattern = /^sb_publishable_[A-Za-z0-9_-]+$/;
   // Set this once to the project’s Publishable key (sb_publishable_…).
-  const configuredPublicKey = '';
+  const configuredPublicKey = 'sb_publishable_SCE9ITkOx8dFUpX2LBFKSA_DJ4ImsAN';
   let publicKey = publicKeyPattern.test(configuredPublicKey) ? configuredPublicKey : '';
   try {
     const saved = root.localStorage.getItem(storageKey);
