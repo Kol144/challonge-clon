@@ -1,0 +1,217 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Bracket = require('./tournament-bracket');
+
+function makeTournament(count) {
+  const teams = Array.from({ length: count }, (_, index) => {
+    const id = 't' + (index + 1);
+    return { id, name: 'Equipo ' + (index + 1), players: [], playerTags: [], wins: 0, losses: 0, points: 0 };
+  });
+  return { id: 'torneo', name: 'Torneo de prueba', teams, rounds: [] };
+}
+
+function decideRound(tournament, roundIndex, pick = 0) {
+  for (const [index, match] of tournament.rounds[roundIndex].matches.entries()) {
+    if (match.winnerId) continue;
+    assert.equal(Bracket.setWinner(tournament, roundIndex, index, match.teamIds[pick]), true);
+  }
+}
+
+test('crea la primera ronda con BYE y ganador automático para participantes impares', () => {
+  const round = Bracket.createInitialRound(['a', 'b', 'c', 'd', 'e']);
+  assert.equal(round.teamCount, 8);
+  assert.equal(round.matches.length, 4);
+  assert.equal(round.matches.filter(match => match.bye).length, 3);
+  for (const match of round.matches) {
+    if (match.bye) assert.equal(match.winnerId, match.teamIds[0]);
+  }
+  assert.equal(Bracket.createInitialRound(['solo']), null);
+});
+
+test('bloquea la edición de una ronda cuando ya existe la siguiente', () => {
+  const tournament = makeTournament(4);
+  tournament.rounds = [Bracket.createInitialRound(tournament.teams.map(team => team.id))];
+  decideRound(tournament, 0);
+  const next = Bracket.advanceRound(tournament, 0);
+  assert.ok(next);
+  const first = tournament.rounds[0].matches[0];
+  assert.equal(Bracket.setWinner(tournament, 0, 0, first.teamIds[0]), false);
+  assert.equal(Bracket.clearWinner(tournament, 0, 0), false);
+});
+
+test('no avanza una ronda con cruces sin decidir', () => {
+  const tournament = makeTournament(4);
+  tournament.rounds = [Bracket.createInitialRound(tournament.teams.map(team => team.id))];
+  assert.equal(Bracket.advanceRound(tournament, 0), null);
+});
+
+test('genera final y partido por el bronce tras decidir las semifinales', () => {
+  const tournament = makeTournament(4);
+  tournament.rounds = [Bracket.createInitialRound(tournament.teams.map(team => team.id))];
+  decideRound(tournament, 0);
+  Bracket.advanceRound(tournament, 0);
+  const final = tournament.rounds.find(round => round.isFinal);
+  const bronze = tournament.rounds.find(round => round.isBronze);
+  assert.ok(final);
+  assert.equal(final.matches.length, 1);
+  assert.ok(bronze);
+  assert.equal(bronze.matches.length, 1);
+  assert.equal(bronze.matches[0].teamIds.length, 2);
+});
+
+test('actualiza victorias y puntos sin contar los BYE', () => {
+  const tournament = makeTournament(3);
+  tournament.rounds = [Bracket.createInitialRound(tournament.teams.map(team => team.id))];
+  decideRound(tournament, 0);
+  const pending = tournament.rounds[0].matches.find(match => !match.bye);
+  const winner = tournament.teams.find(team => team.id === pending.winnerId);
+  const loser = tournament.teams.find(team => team.id === pending.teamIds.find(id => id !== pending.winnerId));
+  assert.equal(winner.wins, 1);
+  assert.equal(winner.points, 3);
+  assert.equal(loser.losses, 1);
+  for (const team of tournament.teams) {
+    if (team.id === winner.id || team.id === loser.id) continue;
+    assert.equal(team.wins, 0);
+    assert.equal(team.losses, 0);
+    assert.equal(team.points, 0);
+  }
+});
+
+test('completa un torneo de 8 equipos con un único campeón', () => {
+  const tournament = makeTournament(8);
+  tournament.rounds = [Bracket.createInitialRound(tournament.teams.map(team => team.id))];
+  for (let index = 0; index < tournament.rounds.length; index += 1) {
+    const round = tournament.rounds[index];
+    if (round.isFinal) break;
+    if (round.isBronze) continue;
+    decideRound(tournament, index);
+    assert.ok(Bracket.advanceRound(tournament, index));
+  }
+  const finalIndex = tournament.rounds.findIndex(round => round.isFinal);
+  decideRound(tournament, finalIndex);
+  const champion = tournament.teams.find(team => team.id === tournament.rounds[finalIndex].matches[0].winnerId);
+  assert.ok(champion);
+  assert.equal(champion.wins, 3);
+  assert.equal(champion.points, 9);
+  const decided = tournament.teams.filter(team => team.wins >= 3);
+  assert.equal(decided.length, 1);
+});
+
+test('los puntos por victoria y derrota salen de la configuración del torneo', () => {
+  const tournament = makeTournament(2);
+  tournament.rounds = [Bracket.createInitialRound(tournament.teams.map(team => team.id))];
+  tournament.scoring = { win: 5, draw: 2, loss: 1 };
+  decideRound(tournament, 0);
+  const winner = tournament.teams.find(team => team.wins === 1);
+  const loser = tournament.teams.find(team => team.losses === 1);
+  assert.equal(winner.points, 5);
+  assert.equal(loser.points, 1);
+});
+
+test('normalizeScoring usa 3-1-0 por defecto y limita los valores a 0-999', () => {
+  assert.deepEqual(Bracket.normalizeScoring(), { win: 3, draw: 1, loss: 0, bronze: false, bestOf: 1 });
+  assert.deepEqual(Bracket.normalizeScoring({ win: 12.7, draw: -4, loss: 'x', bronze: true, bestOf: 5 }), { win: 12, draw: 0, loss: 0, bronze: true, bestOf: 5 });
+  assert.equal(Bracket.normalizeScoring({ bestOf: 4 }).bestOf, 1);
+});
+
+test('el empate reparte los puntos de empate en una liga', () => {
+  const tournament = makeTournament(2);
+  tournament.format = 'roundrobin';
+  Bracket.prepareRounds(tournament);
+  assert.equal(Bracket.setScore(tournament, 0, 0, 1, 1), true);
+  assert.equal(tournament.rounds[0].matches[0].draw, true);
+  assert.equal(tournament.teams[0].points, 1);
+  assert.equal(tournament.teams[1].points, 1);
+  assert.equal(tournament.teams[0].draws, 1);
+  assert.equal(tournament.teams[0].wins, 0);
+  assert.ok(Bracket.championOf(tournament));
+});
+
+test('la eliminación directa rechaza empates y series fuera de rango', () => {
+  const tournament = makeTournament(2);
+  tournament.rounds = [Bracket.createInitialRound(['a', 'b'])];
+  assert.equal(Bracket.setScore(tournament, 0, 0, 1, 1), false);
+  tournament.scoring = { bestOf: 3 };
+  assert.equal(Bracket.setScore(tournament, 0, 0, 3, 0), false);
+  assert.equal(Bracket.setScore(tournament, 0, 0, 2, 1), true);
+  assert.ok(tournament.rounds[0].matches[0].winnerId);
+});
+
+test('el bronce solo suma puntos cuando la regla lo activa', () => {
+  const tournament = makeTournament(2);
+  tournament.rounds = [Bracket.createBronzeRound(['t1', 't2'])];
+  assert.equal(Bracket.setWinner(tournament, 0, 0, 't1'), true);
+  const winner = tournament.teams.find(team => team.id === 't1');
+  assert.equal(winner.points, 0);
+  tournament.scoring = { bronze: true };
+  Bracket.updateRecords(tournament);
+  assert.equal(winner.points, 3);
+});
+
+test('la liga programa todos los cruces una sola vez', () => {
+  const tournament = makeTournament(5);
+  tournament.format = 'roundrobin';
+  Bracket.prepareRounds(tournament);
+  const pairs = [];
+  tournament.rounds.forEach(round => round.matches.forEach(match => pairs.push(match.teamIds.slice().sort().join('|'))));
+  assert.equal(pairs.length, 10);
+  assert.equal(new Set(pairs).size, 10);
+  assert.equal(Bracket.advanceRound(tournament, 0), null);
+});
+
+test('el suizo genera rondas sin repetir cruces y respeta el límite', () => {
+  const tournament = makeTournament(4);
+  tournament.format = 'swiss';
+  Bracket.prepareRounds(tournament);
+  for (let guard = 0; guard < 10; guard += 1) {
+    const index = tournament.rounds.length - 1;
+    const round = tournament.rounds[index];
+    if (!round) break;
+    round.matches.forEach((match, matchIndex) => {
+      if (!match.winnerId && !match.bye) Bracket.setWinner(tournament, index, matchIndex, match.teamIds[0]);
+    });
+    if (!Bracket.advanceRound(tournament, index)) break;
+  }
+  const pairs = [];
+  tournament.rounds.forEach(round => round.matches.forEach(match => {
+    if (match.teamIds[1]) pairs.push(match.teamIds.slice().sort().join('|'));
+  }));
+  assert.equal(new Set(pairs).size, pairs.length);
+  assert.ok(tournament.rounds.length <= Bracket.swissRoundLimit(tournament));
+});
+
+test('la doble eliminación da repesca y corona un único campeón', () => {
+  const tournament = makeTournament(8);
+  tournament.format = 'double';
+  Bracket.prepareRounds(tournament);
+  for (let guard = 0; guard < 40; guard += 1) {
+    const index = tournament.rounds.length - 1;
+    const round = tournament.rounds[index];
+    if (!round) break;
+    round.matches.forEach((match, matchIndex) => {
+      if (!match.winnerId && !match.bye) Bracket.setWinner(tournament, index, matchIndex, match.teamIds[0]);
+    });
+    if (!Bracket.advanceRound(tournament, index)) break;
+  }
+  const champion = Bracket.championOf(tournament);
+  assert.ok(champion);
+  assert.ok(tournament.rounds.some(round => round.bracket === 'losers'));
+  assert.equal(tournament.rounds.filter(round => round.bracket === 'final').length, 1);
+});
+
+test('los grupos generan playoffs con los dos primeros de cada grupo', () => {
+  const tournament = makeTournament(8);
+  tournament.format = 'groups';
+  Bracket.prepareRounds(tournament);
+  assert.equal(tournament.groups.length, 2);
+  tournament.rounds.forEach((round, index) => {
+    round.matches.forEach((match, matchIndex) => {
+      if (!match.winnerId && !match.bye) Bracket.setWinner(tournament, index, matchIndex, match.teamIds[0]);
+    });
+  });
+  const playoffs = Bracket.advanceRound(tournament, tournament.rounds.length - 1);
+  assert.ok(playoffs);
+  assert.equal(playoffs.phase, 'playoffs');
+  assert.equal(playoffs.matches.length, 2);
+});

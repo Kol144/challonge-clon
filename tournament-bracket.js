@@ -5,6 +5,46 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  const FORMATS = Object.freeze({
+    knockout: 'Eliminación directa',
+    double: 'Doble eliminación',
+    roundrobin: 'Liga · todos contra todos',
+    swiss: 'Sistema suizo',
+    groups: 'Grupos + playoffs'
+  });
+  const BEST_OF = Object.freeze([1, 3, 5, 7]);
+  const DEFAULT_SCORING = Object.freeze({ win: 3, draw: 1, loss: 0, bronze: false, bestOf: 1 });
+
+  function normalizeFormat(format) {
+    return Object.prototype.hasOwnProperty.call(FORMATS, format) ? format : 'knockout';
+  }
+
+  function normalizeBestOf(value) {
+    const number = Number(value);
+    return BEST_OF.includes(number) ? number : DEFAULT_SCORING.bestOf;
+  }
+
+  function scoringValue(value, fallback) {
+    if (value === null || value === undefined || value === '') return fallback;
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.min(999, Math.max(0, Math.trunc(number)));
+  }
+
+  function normalizeScoring(scoring) {
+    return {
+      win: scoringValue(scoring?.win, DEFAULT_SCORING.win),
+      draw: scoringValue(scoring?.draw, DEFAULT_SCORING.draw),
+      loss: scoringValue(scoring?.loss, DEFAULT_SCORING.loss),
+      bronze: scoring?.bronze === true,
+      bestOf: normalizeBestOf(scoring?.bestOf)
+    };
+  }
+
+  function seriesTarget(bestOf) {
+    return Math.ceil(normalizeBestOf(bestOf) / 2);
+  }
+
   function shuffled(items) {
     const result = items.slice();
     for (let index = result.length - 1; index > 0; index -= 1) {
@@ -36,9 +76,20 @@
       teamIds,
       scores: [null, null],
       winnerId: bye ? teamIds[0] : null,
+      draw: false,
       bye,
-      isBronze: !!options.isBronze
+      isBronze: !!options.isBronze,
+      bracket: options.bracket || 'winners',
+      phase: options.phase || null
     };
+  }
+
+  function pairUp(ids) {
+    const entrants = ids.filter(Boolean);
+    const matches = [];
+    for (let index = 0; index + 1 < entrants.length; index += 2) matches.push(makeMatch([entrants[index], entrants[index + 1]]));
+    if (entrants.length % 2) matches.push(makeMatch([entrants[entrants.length - 1], null]));
+    return matches;
   }
 
   function createInitialRound(teamIds) {
@@ -50,7 +101,17 @@
     for (let index = byes; index < entrants.length; index += 2) {
       matches.push(makeMatch([entrants[index], entrants[index + 1]]));
     }
-    return { name: roundName(bracketSize), teamCount: bracketSize, matches, seeded: true, isFinal: bracketSize === 2 };
+    return { name: roundName(bracketSize), teamCount: bracketSize, matches, seeded: true, isFinal: bracketSize === 2, bracket: 'winners' };
+  }
+
+  function createSeededRound(teamIds) {
+    const entrants = teamIds.filter(Boolean);
+    if (entrants.length < 2) return null;
+    const bracketSize = nextPowerOfTwo(entrants.length);
+    const byes = bracketSize - entrants.length;
+    const matches = entrants.slice(0, byes).map(id => makeMatch([id, null]));
+    for (let index = byes; index < entrants.length; index += 2) matches.push(makeMatch([entrants[index], entrants[index + 1]]));
+    return { name: roundName(bracketSize), teamCount: bracketSize, matches, seeded: true, isFinal: bracketSize === 2, bracket: 'winners' };
   }
 
   function createNextRound(winnerIds) {
@@ -60,7 +121,21 @@
       teamCount: ids.length,
       matches: Array.from({ length: Math.floor(ids.length / 2) }, (_, index) => makeMatch([ids[index * 2], ids[index * 2 + 1]])),
       seeded: true,
-      isFinal: ids.length === 2
+      isFinal: ids.length === 2,
+      bracket: 'winners'
+    };
+  }
+
+  function createSeededNextRound(winnerIds) {
+    const ids = winnerIds.filter(Boolean);
+    if (ids.length < 2) return null;
+    return {
+      name: roundName(ids.length),
+      teamCount: ids.length,
+      matches: Array.from({ length: Math.floor(ids.length / 2) }, (_, index) => makeMatch([ids[index * 2], ids[index * 2 + 1]])),
+      seeded: true,
+      isFinal: ids.length === 2,
+      bracket: 'winners'
     };
   }
 
@@ -70,29 +145,222 @@
     return { name: 'PARTIDO POR EL BRONCE', teamCount: 2, matches: [makeMatch(ids, { isBronze: true })], seeded: true, isBronze: true };
   }
 
-  function validScore(score) {
-    return typeof score === 'number' && Number.isFinite(score);
+  // --- Ligas (round robin) ---
+
+  function roundRobinSchedule(teamIds) {
+    const ids = shuffled(teamIds.filter(Boolean));
+    if (ids.length < 2) return [];
+    const entrants = ids.length % 2 ? [...ids, null] : ids.slice();
+    const slots = entrants.length;
+    const schedule = [];
+    for (let roundIndex = 0; roundIndex < slots - 1; roundIndex += 1) {
+      const matches = [];
+      for (let index = 0; index < slots / 2; index += 1) {
+        const home = entrants[index];
+        const away = entrants[slots - 1 - index];
+        if (home && away) matches.push(makeMatch([home, away]));
+      }
+      if (matches.length) schedule.push(matches);
+      entrants.splice(1, 0, entrants.pop());
+    }
+    return schedule;
+  }
+
+  function createRoundRobinRounds(teamIds) {
+    const schedule = roundRobinSchedule(teamIds);
+    return schedule.map((matches, index) => ({
+      name: `JORNADA ${index + 1}`,
+      teamCount: teamIds.length,
+      matches,
+      seeded: true,
+      format: 'roundrobin'
+    }));
+  }
+
+  // --- Grupos + playoffs ---
+
+  function createGroupRounds(tournament) {
+    const ids = shuffled(tournament.teams.map(team => team.id));
+    if (ids.length < 4) return createRoundRobinRounds(ids);
+    const groups = [[], []];
+    ids.forEach((id, index) => groups[index % 2].push(id));
+    tournament.groups = groups.map((teamIds, index) => ({ name: `GRUPO ${index === 0 ? 'A' : 'B'}`, teamIds }));
+    const schedules = groups.map(teamIds => roundRobinSchedule(teamIds));
+    const jornadas = Math.max(...schedules.map(schedule => schedule.length));
+    const rounds = [];
+    for (let jornada = 0; jornada < jornadas; jornada += 1) {
+      schedules.forEach((schedule, groupIndex) => {
+        if (!schedule[jornada]) return;
+        rounds.push({
+          name: `${tournament.groups[groupIndex].name} · JORNADA ${jornada + 1}`,
+          teamCount: groups[groupIndex].length,
+          matches: schedule[jornada],
+          seeded: true,
+          phase: 'groups',
+          groupIndex
+        });
+      });
+    }
+    return rounds;
+  }
+
+  function createPlayoffRound(tournament) {
+    const groups = tournament.groups || [];
+    const qualified = groups.map(group => rankTeamsOf(tournament, group.teamIds).slice(0, 2));
+    if (qualified.length < 2 || qualified.some(list => list.length < 2)) return null;
+    const qualifiers = [qualified[0][0].id, qualified[1][1].id, qualified[1][0].id, qualified[0][1].id];
+    const round = createSeededRound(qualifiers);
+    if (!round) return null;
+    round.phase = 'playoffs';
+    round.isFinal = qualifiers.length <= 2;
+    if (round.isFinal) round.name = 'GRAN FINAL';
+    return round;
+  }
+
+  // --- Suizo ---
+
+  function swissRoundLimit(tournament) {
+    const teams = tournament.teams.length;
+    const rounds = Math.max(3, Math.ceil(Math.log2(Math.max(2, teams))));
+    return Math.min(rounds, Math.max(1, teams - 1));
+  }
+
+  function playedPairs(tournament) {
+    const pairs = new Set();
+    (tournament.rounds || []).forEach(round => (round.matches || []).forEach(match => {
+      if (!match.teamIds[1]) return;
+      pairs.add([match.teamIds[0], match.teamIds[1]].sort().join('|'));
+    }));
+    return pairs;
+  }
+
+  function createSwissRound(tournament) {
+    const ids = rankTeams(tournament).map(team => team.id);
+    if (ids.length < 2) return null;
+    const pairs = playedPairs(tournament);
+    const remaining = ids.slice();
+    const matches = [];
+    while (remaining.length > 1) {
+      const first = remaining.shift();
+      let index = remaining.findIndex(id => !pairs.has([first, id].sort().join('|')));
+      if (index === -1) index = 0;
+      const second = remaining.splice(index, 1)[0];
+      matches.push(makeMatch([first, second]));
+    }
+    if (remaining.length) matches.push(makeMatch([remaining[0], null]));
+    return {
+      name: `RONDA ${(tournament.rounds?.length || 0) + 1}`,
+      teamCount: ids.length,
+      matches,
+      seeded: true,
+      format: 'swiss'
+    };
+  }
+
+  // --- Puntuación y clasificación ---
+
+  function matchCountsForPoints(tournament, match, scoring) {
+    if (!match || match.bye || !match.teamIds[1]) return false;
+    if (match.isBronze && !scoring.bronze) return false;
+    return true;
   }
 
   function updateRecords(tournament) {
-    tournament.teams.forEach(team => { team.wins = 0; team.losses = 0; team.points = 0; });
-    (tournament.rounds || []).forEach(round => round.matches.forEach(match => {
-      if (!match.winnerId || !match.teamIds[1]) return;
-      const loserId = match.teamIds.find(id => id !== match.winnerId);
-      const winner = tournament.teams.find(team => team.id === match.winnerId);
-      const loser = tournament.teams.find(team => team.id === loserId);
-      if (winner) { winner.wins += 1; winner.points += 3; }
-      if (loser) loser.losses += 1;
+    const scoring = normalizeScoring(tournament.scoring);
+    tournament.teams.forEach(team => { team.wins = 0; team.draws = 0; team.losses = 0; team.points = 0; });
+    (tournament.rounds || []).forEach(round => (round.matches || []).forEach(match => {
+      if (!matchCountsForPoints(tournament, match, scoring)) return;
+      const [firstId, secondId] = match.teamIds;
+      const first = tournament.teams.find(team => team.id === firstId);
+      const second = tournament.teams.find(team => team.id === secondId);
+      if (match.draw) {
+        if (first) { first.draws += 1; first.points += scoring.draw; }
+        if (second) { second.draws += 1; second.points += scoring.draw; }
+        return;
+      }
+      if (!match.winnerId) return;
+      const winner = first?.id === match.winnerId ? first : second;
+      const loser = first?.id === match.winnerId ? second : first;
+      if (winner) { winner.wins += 1; winner.points += scoring.win; }
+      if (loser) { loser.losses += 1; loser.points += scoring.loss; }
     }));
+  }
+
+  function rankTeamsOf(tournament, teamIds) {
+    const allowed = teamIds ? new Set(teamIds) : null;
+    return tournament.teams
+      .filter(team => !allowed || allowed.has(team.id))
+      .slice()
+      .sort((one, two) =>
+        (two.points || 0) - (one.points || 0) ||
+        (two.wins || 0) - (one.wins || 0) ||
+        (two.draws || 0) - (one.draws || 0) ||
+        (one.losses || 0) - (two.losses || 0) ||
+        String(one.name).localeCompare(String(two.name), 'es'));
+  }
+
+  function rankTeams(tournament) {
+    return rankTeamsOf(tournament, null);
+  }
+
+  // --- Resultados ---
+
+  function toScore(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    if (!Number.isFinite(number)) return null;
+    return Math.max(0, Math.trunc(number));
+  }
+
+  function roundLocked(tournament, roundIndex) {
+    const format = normalizeFormat(tournament.format);
+    const later = (tournament.rounds || []).slice(roundIndex + 1).filter(round => !round.isBronze);
+    if (!later.length) return false;
+    if (format === 'roundrobin') return false;
+    if (format === 'groups') return later.some(round => round.phase === 'playoffs');
+    return true;
+  }
+
+  function allowsDraw(tournament, round) {
+    const format = normalizeFormat(tournament.format);
+    if (format === 'roundrobin' || format === 'swiss') return true;
+    if (format === 'groups') return round?.phase !== 'playoffs';
+    return false;
+  }
+
+  function setScore(tournament, roundIndex, matchIndex, first, second) {
+    const round = tournament.rounds?.[roundIndex];
+    const match = round?.matches?.[matchIndex];
+    if (!match || match.bye || !match.teamIds[1]) return false;
+    if (roundLocked(tournament, roundIndex)) return false;
+    const target = seriesTarget(tournament.scoring?.bestOf);
+    const one = toScore(first);
+    const two = toScore(second);
+    if (one === null || two === null) return false;
+    if (one === two) {
+      if (!allowsDraw(tournament, round) || one > target) return false;
+    } else if (one > target || two > target) return false;
+    match.scores = [one, two];
+    if (one === two) {
+      match.draw = true;
+      match.winnerId = null;
+    } else {
+      match.draw = false;
+      match.winnerId = one > two ? match.teamIds[0] : match.teamIds[1];
+    }
+    updateRecords(tournament);
+    return true;
   }
 
   function setWinner(tournament, roundIndex, matchIndex, winnerId) {
     const round = tournament.rounds?.[roundIndex];
     const match = round?.matches?.[matchIndex];
     if (!match || match.bye || !match.teamIds.includes(winnerId)) return false;
-    if (tournament.rounds.slice(roundIndex + 1).some(item => !item.isBronze)) return false;
+    if (roundLocked(tournament, roundIndex)) return false;
+    const target = seriesTarget(tournament.scoring?.bestOf);
     match.winnerId = winnerId;
-    match.scores = [null, null];
+    match.draw = false;
+    match.scores = match.teamIds[0] === winnerId ? [target, 0] : [0, target];
     updateRecords(tournament);
     return true;
   }
@@ -100,15 +368,36 @@
   function clearWinner(tournament, roundIndex, matchIndex) {
     const round = tournament.rounds?.[roundIndex];
     const match = round?.matches?.[matchIndex];
-    if (!match || match.bye || !match.winnerId) return false;
-    if (tournament.rounds.slice(roundIndex + 1).some(item => !item.isBronze)) return false;
+    if (!match || match.bye || (!match.winnerId && !match.draw)) return false;
+    if (roundLocked(tournament, roundIndex)) return false;
     match.winnerId = null;
+    match.draw = false;
     match.scores = [null, null];
     updateRecords(tournament);
     return true;
   }
 
-  function advanceRound(tournament, roundIndex) {
+  function matchDecided(match, allowDraws) {
+    if (!match) return false;
+    if (match.bye) return true;
+    return !!match.winnerId || (allowDraws && match.draw === true);
+  }
+
+  function isEliminationRound(tournament, round) {
+    const format = normalizeFormat(tournament.format);
+    if (round?.isBronze) return true;
+    if (format === 'knockout' || format === 'double') return true;
+    if (format === 'groups') return round?.phase === 'playoffs';
+    return false;
+  }
+
+  function roundAllowsDraw(tournament, round) {
+    return !isEliminationRound(tournament, round) || (normalizeFormat(tournament.format) === 'groups' && round?.phase === 'groups');
+  }
+
+  // --- Avance de rondas ---
+
+  function advanceKnockout(tournament, roundIndex) {
     const rounds = tournament.rounds || [];
     const round = rounds[roundIndex];
     if (!round || round.isBronze || round.isFinal) return null;
@@ -125,6 +414,150 @@
     updateRecords(tournament);
     return next;
   }
+
+  function advanceSwiss(tournament) {
+    const rounds = tournament.rounds || [];
+    const round = rounds[rounds.length - 1];
+    if (!round || !round.matches.every(match => matchDecided(match, true))) return null;
+    if (rounds.length >= swissRoundLimit(tournament)) return null;
+    const next = createSwissRound(tournament);
+    if (!next || !next.matches.length) return null;
+    rounds.push(next);
+    updateRecords(tournament);
+    return next;
+  }
+
+  function advanceGroups(tournament, roundIndex) {
+    const rounds = tournament.rounds || [];
+    const hasPlayoffs = rounds.some(round => round.phase === 'playoffs');
+    if (hasPlayoffs) return advanceKnockout(tournament, roundIndex);
+    const groupRounds = rounds.filter(round => round.phase === 'groups');
+    if (!groupRounds.length) return null;
+    if (!groupRounds.every(round => round.matches.every(match => matchDecided(match, true)))) return null;
+    const playoffs = createPlayoffRound(tournament);
+    if (!playoffs) return null;
+    rounds.push(playoffs);
+    updateRecords(tournament);
+    return playoffs;
+  }
+
+  function advanceDouble(tournament) {
+    const rounds = tournament.rounds || [];
+    const winnersRounds = rounds.filter(round => round.bracket === 'winners');
+    const losersRounds = rounds.filter(round => round.bracket === 'losers');
+    const lastWinners = winnersRounds[winnersRounds.length - 1];
+    if (!lastWinners || !lastWinners.matches.length) return null;
+    if (!lastWinners.matches.every(match => match.winnerId)) return null;
+    const lastLosers = losersRounds[losersRounds.length - 1];
+    if (lastLosers && !lastLosers.matches.every(match => match.winnerId)) return null;
+
+    const winnersAlive = lastWinners.matches.map(match => match.winnerId).filter(Boolean);
+    const losersAlive = lastLosers ? lastLosers.matches.map(match => match.winnerId).filter(Boolean) : [];
+    const pendingLosers = lastWinners.losersHandled
+      ? []
+      : lastWinners.matches.map(match => match.teamIds.find(id => id !== match.winnerId)).filter(Boolean);
+
+    if (pendingLosers.length) {
+      const entrants = [...losersAlive, ...pendingLosers];
+      if (entrants.length > 1) {
+        const round = { name: `REPESCA ${losersRounds.length + 1}`, bracket: 'losers', teamCount: entrants.length, matches: pairUp(entrants), seeded: true };
+        lastWinners.losersHandled = true;
+        rounds.push(round);
+        updateRecords(tournament);
+        return round;
+      }
+    }
+
+    if (lastWinners.matches.length > 1) {
+      const next = createSeededNextRound(winnersAlive);
+      if (next) {
+        if (next.matches.length === 1) { next.name = 'FINAL DE GANADORES'; next.isFinal = false; }
+        rounds.push(next);
+        updateRecords(tournament);
+        return next;
+      }
+    }
+
+    if (losersAlive.length > 1) {
+      const round = { name: `REPESCA ${losersRounds.length + 1}`, bracket: 'losers', teamCount: losersAlive.length, matches: pairUp(losersAlive), seeded: true };
+      rounds.push(round);
+      updateRecords(tournament);
+      return round;
+    }
+
+    if (winnersAlive.length && losersAlive.length && !rounds.some(round => round.bracket === 'final')) {
+      const final = { name: 'GRAN FINAL', bracket: 'final', teamCount: 2, matches: [makeMatch([winnersAlive[0], losersAlive[0]], { bracket: 'final' })], seeded: true, isFinal: true };
+      rounds.push(final);
+      updateRecords(tournament);
+      return final;
+    }
+    return null;
+  }
+
+  function advanceRound(tournament, roundIndex) {
+    const format = normalizeFormat(tournament.format);
+    if (format === 'roundrobin') return null;
+    if (format === 'swiss') return advanceSwiss(tournament);
+    if (format === 'double') return advanceDouble(tournament);
+    if (format === 'groups') return advanceGroups(tournament, roundIndex);
+    return advanceKnockout(tournament, roundIndex);
+  }
+
+  function nextRoundLabel(tournament, round) {
+    const format = normalizeFormat(tournament.format);
+    const rounds = tournament.rounds || [];
+    const last = rounds[rounds.length - 1];
+    if (!last || last !== round) return null;
+    const allowDraws = roundAllowsDraw(tournament, round);
+    if (!round.matches.length || !round.matches.every(match => matchDecided(match, allowDraws))) return null;
+    if (format === 'roundrobin') return null;
+    if (format === 'double') {
+      if (round.bracket === 'final') return null;
+      return 'SIGUIENTE RONDA';
+    }
+    if (format === 'swiss') {
+      if (rounds.length >= swissRoundLimit(tournament)) return null;
+      return `RONDA ${rounds.length + 1}`;
+    }
+    if (format === 'groups' && !rounds.some(item => item.phase === 'playoffs')) return 'PLAYOFFS';
+    if (round.isFinal) return null;
+    if (round.matches.length <= 1) return null;
+    return roundName(round.matches.length);
+  }
+
+  function championOf(tournament) {
+    const rounds = tournament.rounds || [];
+    const final = rounds.find(round => round.isFinal && round.matches[0]?.winnerId && !round.isBronze);
+    if (final) return tournament.teams.find(team => team.id === final.matches[0].winnerId) || null;
+    const format = normalizeFormat(tournament.format);
+    if (format !== 'roundrobin' && format !== 'swiss') return null;
+    const decided = rounds.length > 0 && rounds.every(round => round.matches.every(match => matchDecided(match, true)));
+    if (!decided) return null;
+    const played = rounds.some(round => round.matches.some(match => match.winnerId || match.draw));
+    if (!played) return null;
+    const [top] = rankTeams(tournament);
+    return top || null;
+  }
+
+  function prepareRounds(tournament) {
+    const format = normalizeFormat(tournament.format);
+    const ids = (tournament.teams || []).map(team => team.id);
+    if (ids.length < 2) {
+      tournament.rounds = [];
+      return tournament.rounds;
+    }
+    if (format === 'roundrobin') tournament.rounds = createRoundRobinRounds(ids);
+    else if (format === 'groups') tournament.rounds = createGroupRounds(tournament);
+    else if (format === 'swiss') {
+      tournament.rounds = [];
+      const first = createSwissRound(tournament);
+      tournament.rounds = first ? [first] : [];
+    } else tournament.rounds = [createInitialRound(ids)].filter(Boolean);
+    updateRecords(tournament);
+    return tournament.rounds;
+  }
+
+  // --- Datos de la API ---
 
   function findApiBattle(tournament, match, teamById, cleanTag) {
     const firstTeam = teamById(match.teamIds[0]);
@@ -193,31 +626,45 @@
       ? '<div class="match-api-meta"><span><small>MODO</small><strong>' + escape(displayMode(battle.mode)) + '</strong></span><span><small>MAPA</small><strong>' + escape(battle.map || 'Sin datos') + '</strong></span><span><small>HISTORIAL</small><strong>' + escape(battle.battleTime || 'Partida encontrada') + '</strong></span></div>'
       : '<div class="match-api-empty"><strong>' + escape(emptyTitle) + '</strong><p>' + escape(emptyMessage) + '</p></div>';
     const players = groups.map((group, groupIndex) => '<section class="match-player-team"><h3>' + escape(groupNames[groupIndex] || (groupIndex === 0 ? one.name : two.name)) + '</h3>' +
-      (group.length ? group.map(player => '<div class="match-player"><span>' + escape(withoutAccents(player.name || 'Jugador')) + (player.isStarPlayer ? '<b class="star-player-badge" title="Jugador estelar">★ ESTELAR</b>' : '') + '</span><small>' + escape(player.tag || '') + '</small><strong>' + escape(withoutAccents(player.brawler || 'Brawler sin datos')) + '</strong></div>').join('') : '<p class="match-no-players">Sin jugadores registrados en la API.</p>') + '</section>').join('');
-    const locked = tournament.rounds.slice(roundIndex + 1).some(item => !item.isBronze);
+      (group.length ? group.map(player => '<div class="match-player"><span>' + escape(withoutAccents(player.name || 'Jugador')) + (player.isStarPlayer ? '<b class="star-player-badge" title="Jugador estrella">★ ESTELAR</b>' : '') + '</span><small>' + escape(player.tag || '') + '</small><strong>' + escape(withoutAccents(player.brawler || 'Brawler sin datos')) + '</strong></div>').join('') : '<p class="match-no-players">Sin jugadores registrados en la API.</p>') + '</section>').join('');
+    const locked = roundLocked(tournament, roundIndex);
+    const scoring = normalizeScoring(tournament.scoring);
+    const target = seriesTarget(scoring.bestOf);
     const winnerChoice = '<section class="winner-choice"><div class="winner-choice-heading">ELIGE AL GANADOR · RESULTADO PROVISIONAL</div><div class="winner-choice-buttons">' +
       [one, two].map(team => '<button type="button" class="winner-choice-button' + (match.winnerId === team.id ? ' selected' : '') + '" data-winner-id="' + escape(team.id) + '" ' + (locked ? 'disabled' : '') + '>' + escape(team.name) + (match.winnerId === team.id ? ' ✓' : '') + '</button>').join('') +
-      '</div><button type="button" class="winner-choice-reset" data-clear-winner ' + (!match.winnerId || locked ? 'disabled' : '') + '>TODAVÍA POR DECIDIR</button>' + (locked ? '<small>El ganador quedó fijado al pasar de ronda.</small>' : '') + '</section>';
-    root.innerHTML = '<div class="match-detail-versus"><span>' + escape(one.name) + '</span><b>VS</b><span>' + escape(two.name) + '</span></div>' + winnerChoice + meta +
-      '<div class="match-api-source">' + (battle ? 'Datos encontrados en el historial de Brawl Stars' : 'Selecciones y jugador estelar pendientes de los datos de la partida') + '</div>' +
+      '</div><button type="button" class="winner-choice-reset" data-clear-winner ' + (!match.winnerId && !match.draw || locked ? 'disabled' : '') + '>TODAVÍA POR DECIDIR</button>' + (locked ? '<small>El ganador quedó fijado al pasar de ronda.</small>' : '') + '</section>';
+    const drawHint = roundAllowsDraw(tournament, round)
+      ? 'Marca el mismo marcador en los dos lados para declarar empate.'
+      : 'En esta ronda hace falta un ganador: el empate no está permitido.';
+    const scoreEditor = '<section class="winner-choice match-score-editor"><div class="winner-choice-heading">MARCADOR · MEJOR DE ' + scoring.bestOf + '</div>' +
+      '<div class="match-score-inputs"><label><span>' + escape(one.name) + '</span><input type="number" min="0" max="' + target + '" step="1" inputmode="numeric" value="' + (match.scores?.[0] ?? '') + '" data-score-index="0" ' + (locked ? 'disabled' : '') + '></label>' +
+      '<b aria-hidden="true">–</b>' +
+      '<label><span>' + escape(two.name) + '</span><input type="number" min="0" max="' + target + '" step="1" inputmode="numeric" value="' + (match.scores?.[1] ?? '') + '" data-score-index="1" ' + (locked ? 'disabled' : '') + '></label></div>' +
+      '<button type="button" class="winner-choice-reset" data-save-score ' + (locked ? 'disabled' : '') + '>GUARDAR MARCADOR</button>' +
+      '<small>' + escape(drawHint) + ' Gana quien llegue a ' + target + '.</small></section>';
+    root.innerHTML = '<div class="match-detail-versus"><span>' + escape(one.name) + '</span><b>VS</b><span>' + escape(two.name) + '</span></div>' + winnerChoice + scoreEditor + meta +
+      '<div class="match-api-source">' + (battle ? 'Datos encontrados en el historial de Brawl Stars' : 'Selecciones y jugador estrella pendientes de los datos de la partida') + '</div>' +
       '<div class="match-player-grid">' + players + '</div>';
     root.querySelectorAll('[data-winner-id]:not([disabled])').forEach(button => {
       button.onclick = () => options.onWinnerSelected?.(button.dataset.winnerId);
     });
     root.querySelector('[data-clear-winner]:not([disabled])')?.addEventListener('click', () => options.onWinnerCleared?.());
+    root.querySelector('[data-save-score]:not([disabled])')?.addEventListener('click', () => {
+      const inputs = root.querySelectorAll('[data-score-index]');
+      options.onScoreSaved?.(inputs[0]?.value, inputs[1]?.value);
+    });
   }
 
   function render(tournament, area, options) {
     const escape = options.escapeHtml;
+    const format = normalizeFormat(tournament.format);
     if (!tournament.teams.length) {
       area.innerHTML = '<div class="empty-state"><strong>Tu bracket empieza con los equipos</strong>Añade participantes desde el menú Equipos.</div>';
       return;
     }
-    const played = round => round.matches.some(match => match.winnerId || match.scores?.some(score => score !== null && score !== undefined));
-    if (!tournament.rounds?.length || (tournament.rounds.length === 1 && !tournament.rounds[0].seeded && !played(tournament.rounds[0]))) {
-      const opening = createInitialRound(tournament.teams.map(team => team.id));
-      tournament.rounds = opening ? [opening] : [];
-      options.save();
+    if (!(tournament.rounds || []).length) {
+      prepareRounds(tournament);
+      if ((tournament.rounds || []).length) options.save();
     }
     const rounds = tournament.rounds || [];
     if (!rounds.length) {
@@ -227,7 +674,10 @@
     rounds.forEach((round, index) => {
       round.teamCount = round.teamCount || Math.max(2, round.matches.length * 2);
       round.isBronze = round.isBronze || round.name === 'PARTIDO POR EL BRONCE';
-      round.isFinal = round.isFinal || round.name === 'GRAN FINAL' || (index === rounds.length - 1 && round.matches.length === 1 && !round.isBronze);
+      const elimination = isEliminationRound(tournament, round);
+      if (elimination && !round.isFinal) {
+        round.isFinal = round.name === 'GRAN FINAL' || round.bracket === 'final' || (index === rounds.length - 1 && round.matches.length === 1 && !round.isBronze);
+      }
       round.matches.forEach(match => {
         match.scores = Array.isArray(match.scores) ? match.scores : [null, null];
         match.bye = match.bye || match.teamIds[1] == null;
@@ -235,9 +685,7 @@
       });
     });
     const teamById = id => tournament.teams.find(team => team.id === id);
-    const championRound = rounds.find(round => round.isFinal && round.matches[0]?.winnerId);
-    const champion = championRound ? teamById(championRound.matches[0].winnerId) : null;
-    const lastPlayableIndex = rounds.reduce((last, round, index) => round.isBronze ? last : index, -1);
+    const champion = championOf(tournament);
     const columns = rounds.map((round, roundIndex) => {
       const cards = round.matches.map((match, matchIndex) => {
         const one = teamById(match.teamIds[0]);
@@ -245,18 +693,24 @@
         const label = match.isBronze ? 'PARTIDO POR EL BRONCE' : round.name;
         const title = one && two ? one.name + ' vs ' + two.name : (one?.name || 'Partido');
         const loserId = match.winnerId && two ? match.teamIds.find(id => id !== match.winnerId) : null;
-        const cardClass = 'match' + (round.isFinal ? ' final-card' : '') + (match.isBronze ? ' bronze-card' : '') + (!two ? ' bye-match' : '');
+        const cardClass = 'match' + (round.isFinal ? ' final-card' : '') + (match.isBronze ? ' bronze-card' : '') + (!two ? ' bye-match' : '') + (match.draw ? ' draw-match' : '');
         const teamRow = team => {
           const isWinner = match.winnerId === team?.id;
           const crown = isWinner ? '<img class="winner-crown" src="/assets/corona-estelar.png" alt="" aria-hidden="true">' : '';
           return '<div class="team-row' + (isWinner ? ' winner' : '') + (loserId === team?.id ? ' eliminated' : '') + '"><span class="team-name">' + (team ? escape(team.name) : 'Por decidir') + crown + '</span>' + (isWinner ? '<small class="winner-label">GANADOR</small>' : '') + '</div>';
         };
+        const hint = two
+          ? (match.draw ? 'EMPATE' : (Array.isArray(match.scores) && match.scores.some(score => score !== null) ? 'Marcador ' + match.scores.map(score => score ?? '–').join(' – ') : 'Pulsa para elegir el ganador provisional'))
+          : '';
         return '<article class="' + cardClass + '" ' + (two ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
           '<div class="match-kicker">' + escape(label) + '</div>' + teamRow(one) + (two ? teamRow(two) : '<div class="team-row bye-label">PASA DIRECTAMENTE</div>') +
-          (two ? '<div class="match-hint">Pulsa para elegir el ganador provisional</div>' : '') + '</article>';
+          (two ? '<div class="match-hint">' + escape(hint) + '</div>' : '') + '</article>';
       }).join('');
-      const canAdvance = roundIndex === lastPlayableIndex && !round.isBronze && !round.isFinal && round.matches.length && round.matches.every(match => match.winnerId);
-      const advanceButton = canAdvance ? '<button type="button" class="advance-round" data-advance-round="' + roundIndex + '">MEZCLAR EQUIPOS Y PASAR A ' + escape(roundName(round.matches.length)) + '</button>' : '';
+      const label = nextRoundLabel(tournament, round);
+      const advanceText = label
+        ? (format === 'swiss' ? 'GENERAR ' + label : format === 'double' ? 'GENERAR SIGUIENTE RONDA' : format === 'groups' && label === 'PLAYOFFS' ? 'CERRAR GRUPOS Y GENERAR PLAYOFFS' : 'MEZCLAR EQUIPOS Y PASAR A ' + label)
+        : null;
+      const advanceButton = advanceText ? '<button type="button" class="advance-round" data-advance-round="' + roundIndex + '">' + escape(advanceText) + '</button>' : '';
       return '<section class="round"><h3>' + escape(round.name) + '</h3>' + cards + advanceButton + '</section>';
     }).join('');
     area.innerHTML = '<div class="bracket-grid" style="grid-template-columns:repeat(' + rounds.length + ',minmax(250px,1fr))">' + columns + '</div>' +
@@ -267,7 +721,7 @@
         const next = advanceRound(tournament, Number(advanceButton.dataset.advanceRound));
         if (!next) return;
         options.save();
-        options.toast('Equipos mezclados · comienza ' + next.name.toLowerCase());
+        options.toast('Comienza ' + next.name.toLowerCase());
         options.onUpdate();
         return;
       }
@@ -285,5 +739,11 @@
     };
   }
 
-  return { shuffled, nextPowerOfTwo, roundName, createInitialRound, createNextRound, createBronzeRound, setWinner, clearWinner, advanceRound, render, renderMatchDetails };
+  return {
+    shuffled, nextPowerOfTwo, roundName, createInitialRound, createNextRound, createSeededRound, createBronzeRound,
+    createRoundRobinRounds, createGroupRounds, createPlayoffRound, createSwissRound, swissRoundLimit,
+    setWinner, clearWinner, setScore, advanceRound, updateRecords, normalizeScoring, normalizeFormat, normalizeBestOf,
+    seriesTarget, rankTeams, rankTeamsOf, championOf, prepareRounds, matchDecided,
+    FORMATS, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails
+  };
 });

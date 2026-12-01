@@ -77,29 +77,30 @@
     });
   }
 
-  async function loadPlayer(tag, options) {
-    const normalizedTag = cleanTag(tag);
+  async function requestJson(pathname, options, fallbackMessage) {
     const baseUrl = (options?.baseUrl || '').replace(/\/$/, '');
     if (!baseUrl) throw new Error('Configura la URL del servidor Brawl Stars antes de consultar.');
-    const response = await (options?.fetch || fetch)(`${baseUrl}/api/brawl-stars/players/${encodeURIComponent(normalizedTag)}`, { headers: options?.token ? { Authorization: `Bearer ${options.token}` } : {}, signal: AbortSignal.timeout(12_000) });
+    const response = await (options?.fetch || fetch)(`${baseUrl}${pathname}`, { headers: options?.token ? { Authorization: `Bearer ${options.token}` } : {}, signal: AbortSignal.timeout(12_000) });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) { const error = new Error(body.message || 'No se encontró el jugador.'); error.status=response.status; error.code=body.code||'API_ERROR'; throw error; }
+    if (!response.ok) {
+      const error = new Error(body.message || fallbackMessage);
+      error.status = response.status;
+      error.code = body.code || 'API_ERROR';
+      throw error;
+    }
+    return body;
+  }
+
+  async function loadPlayer(tag, options) {
+    const normalizedTag = cleanTag(tag);
+    const body = await requestJson(`/api/brawl-stars/players/${encodeURIComponent(normalizedTag)}`, options, 'No se encontró el jugador.');
     if (typeof body?.name !== 'string' || !body.name.trim()) throw new Error('La API no devolvió el nombre del jugador.');
     return { ...body, tag: body.tag || `#${normalizedTag}`, name: body.name.trim() };
   }
 
   async function loadPlayerBattleLog(tag, options) {
     const normalizedTag = cleanTag(tag);
-    const baseUrl = (options?.baseUrl || '').replace(/\/$/, '');
-    if (!baseUrl) throw new Error('Configura la URL del servidor Brawl Stars antes de consultar.');
-    const response = await (options?.fetch || fetch)(`${baseUrl}/api/brawl-stars/players/${encodeURIComponent(normalizedTag)}/battlelog`, { headers: options?.token ? { Authorization: `Bearer ${options.token}` } : {}, signal: AbortSignal.timeout(12_000) });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(body.message || 'No se pudo obtener el historial de Brawl Stars.');
-      error.status = response.status;
-      error.code = body.code || 'API_ERROR';
-      throw error;
-    }
+    const body = await requestJson(`/api/brawl-stars/players/${encodeURIComponent(normalizedTag)}/battlelog`, options, 'No se pudo obtener el historial de Brawl Stars.');
     const battles = normalizeBattleLog(body);
     if (typeof options?.onData === 'function') options.onData(battles);
     if (typeof root?.dispatchEvent === 'function' && typeof root.CustomEvent === 'function') {
