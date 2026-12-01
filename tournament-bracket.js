@@ -666,7 +666,7 @@
     const emptyTitle = options.trackingError ? 'No se pudo consultar la API' : configured ? 'Esperando datos de la API' : 'API sin conectar';
     const emptyMessage = options.trackingError || (configured
       ? 'No se ha encontrado en el historial una batalla entre estos dos equipos. Los datos aparecerán cuando la partida esté registrada en Brawl Stars.'
-      : 'Conecta la API desde el menú Brawl Stars API para vincular las selecciones del historial a este enfrentamiento.');
+      : 'Inicia sesión en Equipos → Probar tag para consultar el historial del enfrentamiento.');
     const meta = battle
       ? '<div class="match-api-meta"><span><small>MODO</small><strong>' + escape(displayMode(battle.mode)) + '</strong></span><span><small>MAPA</small><strong>' + escape(battle.map || 'Sin datos') + '</strong></span><span><small>HISTORIAL</small><strong>' + escape(api.formatBattleTime(battle.battleTime)) + '</strong></span></div>'
       : '<div class="match-api-empty"><strong>' + escape(emptyTitle) + '</strong><p>' + escape(emptyMessage) + '</p></div>';

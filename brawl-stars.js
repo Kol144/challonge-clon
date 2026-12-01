@@ -128,7 +128,7 @@
   function requireTransport(options) {
     if (typeof options?.request === 'function') return options.request;
     if (root.BrawlConnection) return root.BrawlConnection.request;
-    throw new Error('Abre «Brawl Stars API» e inicia sesión primero.');
+    throw new Error('Abre Equipos → Probar tag e inicia sesión primero.');
   }
 
   async function loadPlayer(tag, options) {

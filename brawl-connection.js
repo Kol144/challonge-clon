@@ -4,10 +4,12 @@
   const projectUrl = 'https://idypfbtaplzykcnftosz.supabase.co';
   const storageKey = 'bracket-brawl-supabase-public-key';
   const publicKeyPattern = /^sb_publishable_[A-Za-z0-9_-]+$/;
-  let publicKey = '';
+  // Set this once to the project’s Publishable key (sb_publishable_…).
+  const configuredPublicKey = '';
+  let publicKey = publicKeyPattern.test(configuredPublicKey) ? configuredPublicKey : '';
   try {
     const saved = root.localStorage.getItem(storageKey);
-    if (publicKeyPattern.test(saved)) publicKey = saved;
+    if (!publicKey && publicKeyPattern.test(saved)) publicKey = saved;
   } catch {}
   let session = null;
   let refresh = null;
@@ -63,7 +65,7 @@
   }
 
   async function signIn(key, email, password) {
-    if (!publicKeyPattern.test(key)) throw new Error('Usa la clave pública de Supabase que empieza por sb_publishable_.');
+    if (!publicKeyPattern.test(key)) throw new Error('Falta la clave pública de Supabase (sb_publishable_) en la configuración del proyecto.');
     reset();
     publicKey = key;
     try { root.localStorage.setItem(storageKey, key); } catch {}
@@ -78,7 +80,7 @@
   }
 
   function getAccess() {
-    if (!session) throw new Error('Abre «Brawl Stars API» e inicia sesión primero.');
+    if (!session) throw new Error('Abre Equipos → Probar tag e inicia sesión primero.');
     if (session.expires > Date.now() + 30000) return Promise.resolve(session.access);
     if (!refresh) {
       const expected = generation;
