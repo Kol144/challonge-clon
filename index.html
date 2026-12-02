@@ -77,15 +77,49 @@
   top: 26.5%;
   bottom: 28%;
   width: 41%;
-  border: max(1px, .19cqw) solid var(--outcome-color);
-  border-radius: 1.25cqw;
-  box-shadow: 0 0 1.35cqw var(--outcome-glow), inset 0 0 .65cqw var(--outcome-glow);
   pointer-events: none;
 }
 .result-team-outcome.is-left { left: 3%; }
 .result-team-outcome.is-right { right: 3%; }
-.result-team-outcome.team-winner { --outcome-color: #9dff5c; --outcome-glow: #73ff5280; }
-.result-team-outcome.team-loser { --outcome-color: #ff6868; --outcome-glow: #ff434380; }
+.test-result-overlay {
+  --winner-rim: #b7ff68;
+  --winner-glow: rgb(116 255 40 / .88);
+  --winner-halo: rgb(116 255 40 / .52);
+  --loser-rim: #ff7b83;
+  --loser-glow: rgb(255 42 61 / .88);
+  --loser-halo: rgb(255 42 61 / .52);
+}
+.result-team-outcome.team-winner,
+.test-result-overlay:has(> .is-left.team-winner) > .result-avatar:nth-child(-n+3 of .result-avatar),
+.test-result-overlay:has(> .is-right.team-winner) > .result-avatar:nth-child(n+4 of .result-avatar) {
+  --outcome-color: var(--winner-rim);
+  --outcome-glow: var(--winner-glow);
+  --outcome-halo: var(--winner-halo);
+}
+.result-team-outcome.team-loser,
+.test-result-overlay:has(> .is-left.team-loser) > .result-avatar:nth-child(-n+3 of .result-avatar),
+.test-result-overlay:has(> .is-right.team-loser) > .result-avatar:nth-child(n+4 of .result-avatar) {
+  --outcome-color: var(--loser-rim);
+  --outcome-glow: var(--loser-glow);
+  --outcome-halo: var(--loser-halo);
+}
+.result-team-outcome::before {
+  content: '';
+  position: absolute;
+  inset: 3% -.15cqw 26%;
+  border: max(1px, .19cqw) solid var(--outcome-color);
+  border-radius: 1.55cqw;
+  box-shadow: 0 0 .45cqw var(--outcome-glow), 0 0 1.3cqw .13cqw var(--outcome-glow),
+    0 0 2.7cqw .2cqw var(--outcome-halo), inset 0 0 .75cqw var(--outcome-halo);
+}
+.test-result-overlay:has(> .result-team-outcome) > .result-avatar::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: .45cqw;
+  box-shadow: 0 0 .65cqw var(--outcome-halo), inset 0 0 0 max(1px, .11cqw) var(--outcome-halo);
+  pointer-events: none;
+}
 .result-outcome-label, .result-match-score {
   position: absolute;
   display: grid;
