@@ -54,10 +54,10 @@ test('el PIN da acceso de árbitro y el servidor protege los permisos y las revi
   assert.equal(retry.data.state.name, snapshot.name);
   assert.equal(retry.data.code, code);
   assert.equal((await api('create', outsider, { room, snapshot })).status, 403);
-  assert.equal((await api('join', referee, { name: 'Árbitro', code: 'ABC123' })).status, 400);
+  assert.equal((await api('join', referee, { code: 'ABC123' })).status, 400);
   const wrong = ['000000', '000001', '000002'].find(pin => pin !== code && pin !== other.code);
-  assert.equal((await api('join', referee, { name: 'Árbitro', code: wrong })).status, 404);
-  const joined = await api('join', referee, { name: 'Árbitro', code });
+  assert.equal((await api('join', referee, { code: wrong })).status, 404);
+  const joined = await api('join', referee, { code });
   assert.equal(joined.data.id, room);
   assert.equal(joined.data.role, 'referee');
   assert.equal(joined.data.code, undefined);
@@ -69,6 +69,7 @@ test('el PIN da acceso de árbitro y el servidor protege los permisos y las revi
   const read = await api('read', owner, { room, knownRevision: 0 });
   assert.equal(read.data.state, undefined);
   assert.equal(read.data.referees[0].online, true);
+  assert.equal(read.data.referees[0].name, 'Árbitro 1');
   assert.equal(read.data.referees[0].credential, undefined);
   const member = read.data.referees[0].id;
   const result = values => api('result', referee, { room, matchId: 'match-1', expected: 0, ...values });
@@ -89,7 +90,7 @@ test('la rotación, expulsión, caducidad y cierre invalidan el código anterior
   const api = await serve(t, { now: () => now });
   const owner = key(), referee = key(), room = key(16);
   const { code } = await generate(api, owner, room);
-  const joinWith = (pin, token = referee) => api('join', token, { name: 'Árbitro', code: pin });
+  const joinWith = (pin, token = referee) => api('join', token, { code: pin });
   const manage = (action, fields) => api('manage', owner, { room, action, ...fields });
   await manage('lock');
   assert.equal((await joinWith(code)).status, 404);
@@ -110,6 +111,7 @@ test('la rotación, expulsión, caducidad y cierre invalidan el código anterior
   assert.notEqual(renewed.code, expelled.code);
   const accepted = key();
   assert.equal((await joinWith(renewed.code, accepted)).status, 200);
+  assert.equal((await api('read', owner, { room })).data.referees[0].name, 'Árbitro 2');
   assert.equal((await manage('finish')).data.code, null);
   assert.equal((await joinWith(renewed.code, key())).status, 404);
   assert.equal((await api('read', accepted, { room })).data.finished, true);
@@ -122,9 +124,9 @@ test('el servidor limita los intentos y rechaza solicitudes de otros orígenes',
   assert.equal((await api('create', owner, { room, snapshot }, 'https://otro.example')).status, 403);
   const wrong = code === '000000' ? '000001' : '000000';
   for (let attempt = 0; attempt < 20; attempt++) {
-    assert.equal((await api('join', key(), { name: 'Árbitro', code: wrong })).status, 404);
+    assert.equal((await api('join', key(), { code: wrong })).status, 404);
   }
-  assert.equal((await api('join', key(), { name: 'Árbitro', code })).status, 429);
+  assert.equal((await api('join', key(), { code })).status, 429);
 });
 
 test('el organizador conserva el torneo y su acceso tras reiniciar el servidor', async t => {

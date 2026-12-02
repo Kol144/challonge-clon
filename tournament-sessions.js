@@ -169,8 +169,6 @@
       open('join', 'Entrar como árbitro');
       content.innerHTML = `
         <form id="session-join-form">
-          <label class="field-label" for="session-referee-name">Nombre del árbitro</label>
-          <input class="name-input" id="session-referee-name" required minlength="2" maxlength="32" autocomplete="nickname">
           <label class="field-label" for="session-invite">Código de seis dígitos</label>
           <input class="name-input" id="session-invite" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off">
           <div class="session-actions"><button type="submit" class="primary">Unirse al torneo</button>
@@ -178,8 +176,8 @@
         </form>`;
       const code = content.querySelector('#session-invite');
       code.value = prefill;
+      code.focus();
       code.oninput = () => { code.value = code.value.replace(/\D/g, ''); };
-      content.querySelector('#session-referee-name').focus();
     }
 
     function library() {
@@ -261,17 +259,16 @@
     dialog.addEventListener('submit', event => {
       event.preventDefault();
       if (busy || event.target.id !== 'session-join-form') return;
-      const name = content.querySelector('#session-referee-name').value.trim();
       const code = content.querySelector('#session-invite').value.trim();
-      if (name.length < 2 || !VALID_CODE.test(code)) {
-        message('Introduce tu nombre y un código de seis dígitos.');
+      if (!VALID_CODE.test(code)) {
+        message('Introduce un PIN de seis dígitos.');
         return;
       }
       const cycle = dialogCycle;
       const token = randomKey(32);
       void run(async () => {
         message('Comprobando código…');
-        const next = await request('join', token, { name, code });
+        const next = await request('join', token, { code });
         if (dialog.open && dialogCycle === cycle) enter({ id: next.id, token }, next);
       });
     });

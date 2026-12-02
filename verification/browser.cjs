@@ -27,9 +27,9 @@ async function menu(page, action) {
   await page.locator('#open-menu').click();
   await page.locator('#menu').getByRole('button', { name: action }).click();
 }
-async function join(page, name, code) {
+async function join(page, code) {
   await page.getByRole('button', { name: /Unirse a una sesión/i }).click();
-  await page.locator('#session-referee-name').fill(name);
+  assert.equal(await page.locator('#session-join-form input').count(), 1);
   await page.locator('#session-invite').fill(code);
   assert.equal(await page.locator('#session-invite').inputValue(), code);
   await page.getByRole('button', { name: 'Unirse al torneo' }).click();
@@ -146,7 +146,7 @@ async function sharedFeatures(browser) {
   const code = await admin.locator('.session-code').innerText();
   await admin.getByRole('button', { name: 'Ver código QR' }).click();
   await visible(admin.getByRole('img', { name: /Código QR/ }));
-  await join(ref, 'Principal', code === '000000' ? '000001' : '000000');
+  await join(ref, code === '000000' ? '000001' : '000000');
   await matchText(ref.locator('#sessions-status'), /no está disponible/);
   await ref.locator('#session-invite').fill(code);
   await ref.getByRole('button', { name: 'Unirse al torneo' }).click();
@@ -156,7 +156,7 @@ async function sharedFeatures(browser) {
   assert.equal(await ref.locator('[data-save-score]').count(), 0);
   assert.equal(await ref.locator('[data-match-bestof]').count(), 0);
   await ref.locator('#close-match-modal').click();
-  const referee = admin.locator('.session-member').filter({ hasText: 'Principal' });
+  const referee = admin.locator('.session-member').filter({ hasText: 'Árbitro 1' });
   const id = await referee.locator('option').first().getAttribute('value');
   await referee.locator('select').selectOption(id);
   await referee.getByRole('button', { name: 'Guardar asignaciones' }).click();
@@ -182,10 +182,10 @@ async function sharedFeatures(browser) {
   await visible(admin.locator('.match-hint').filter({ hasText: /2 – 1/ }), 10000);
   await menu(admin, 'Códigos de árbitro');
   admin.once('dialog', dialog => dialog.accept());
-  await admin.locator('.session-member').filter({ hasText: 'Principal' }).getByRole('button', { name: 'Expulsar' }).click();
+  await admin.locator('.session-member').filter({ hasText: 'Árbitro 1' }).getByRole('button', { name: 'Expulsar' }).click();
   await visible(ref.getByRole('button', { name: /Unirse a una sesión/i }), 10000);
   assert.notEqual(await admin.locator('.session-code').innerText(), code);
-  await join(ref, 'Principal', code);
+  await join(ref, code);
   await matchText(ref.locator('#sessions-status'), /no está disponible/);
   assert.deepEqual(errors.flat(), []);
   await Promise.all([adminContext.close(), refContext.close()]);

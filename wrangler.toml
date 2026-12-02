@@ -1,0 +1,15 @@
+name = "bracket-brawl-sessions"
+main = "cloudflare/session-worker.mjs"
+compatibility_date = "2026-04-15"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ALLOWED_ORIGINS = "https://kol144.github.io"
+
+[[durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "TournamentSessions"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TournamentSessions"]
