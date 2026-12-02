@@ -119,7 +119,7 @@ test('el empate reparte los puntos de empate en una liga', () => {
   const tournament = makeTournament(2);
   tournament.format = 'roundrobin';
   Bracket.prepareRounds(tournament);
-  assert.equal(Bracket.setScore(tournament, 0, 0, 1, 1), true);
+  assert.equal(Bracket.setScore(tournament, 0, 0, 0, 0), true);
   assert.equal(tournament.rounds[0].matches[0].draw, true);
   assert.equal(tournament.teams[0].points, 1);
   assert.equal(tournament.teams[1].points, 1);
@@ -214,4 +214,56 @@ test('los grupos generan playoffs con los dos primeros de cada grupo', () => {
   assert.ok(playoffs);
   assert.equal(playoffs.phase, 'playoffs');
   assert.equal(playoffs.matches.length, 2);
+});
+
+test('resuelve torneo, ronda y cruce y conserva el BO de resultados anteriores', () => {
+  const t = makeTournament(4);
+  t.scoring = { bestOf: 3 };
+  Bracket.prepareRounds(t);
+  const round = t.rounds[0];
+  const [first, second] = round.matches;
+  assert.equal(Bracket.effectiveBestOf(t, round, first), 3);
+  assert.ok(Bracket.setRoundBestOf(t, 0, 5));
+  assert.ok(Bracket.setMatchBestOf(t, 0, 0, 1));
+  assert.equal(Bracket.effectiveBestOf(t, round, first), 1);
+  assert.equal(Bracket.effectiveBestOf(t, round, second), 5);
+  assert.ok(Bracket.setMatchBestOf(t, 0, 0, ''));
+  assert.equal(Bracket.effectiveBestOf(t, round, first), 5);
+  assert.ok(Bracket.setScore(t, 0, 0, 2, 1));
+  assert.equal(first.winnerId, null);
+  assert.equal(Bracket.setMatchBestOf(t, 0, 0, 7), false);
+  assert.ok(Bracket.setRoundBestOf(t, 0, ''));
+  t.scoring.bestOf = 7;
+  assert.equal(Bracket.effectiveBestOf(t, round, first), 5);
+  assert.equal(Bracket.effectiveBestOf(t, round, second), 7);
+  for (const score of [-1, 0.3, 4, '']) assert.equal(Bracket.setScore(t, 0, 0, score, 0), false);
+  assert.ok(Bracket.setScore(t, 0, 0, 3, 2));
+  assert.equal(first.winnerId, first.teamIds[0]);
+});
+
+test('la repesca de dos equipos exige una segunda derrota al campeón invicto', () => {
+  const t = makeTournament(2);
+  t.format = 'double';
+  Bracket.prepareRounds(t);
+  assert.ok(Bracket.setScore(t, 0, 0, 1, 0));
+  assert.equal(Bracket.championOf(t), null);
+  assert.equal(Bracket.advanceRound(t, 0).bracket, 'losers');
+  assert.equal(Bracket.advanceRound(t, 1).bracket, 'final');
+  assert.ok(Bracket.setScore(t, 2, 0, 0, 1));
+  assert.equal(Bracket.championOf(t), null);
+  const reset = Bracket.advanceRound(t, 2);
+  assert.equal(reset.bracket, 'reset');
+  assert.ok(Bracket.setScore(t, 3, 0, 1, 0));
+  assert.equal(Bracket.championOf(t).id, reset.matches[0].teamIds[0]);
+});
+
+test('corrige un marcador de una ronda usada para sembrar si conserva el ganador', () => {
+  const t = makeTournament(4);
+  t.scoring = { bestOf: 5 };
+  Bracket.prepareRounds(t);
+  for (const index of [0, 1]) assert.ok(Bracket.setScore(t, 0, index, 3, 0));
+  assert.ok(Bracket.advanceRound(t, 0));
+  assert.ok(Bracket.setScore(t, 0, 0, 3, 2));
+  assert.equal(Bracket.setScore(t, 0, 0, 0, 3), false);
+  assert.deepEqual(t.rounds[0].matches[0].scores, [3, 2]);
 });

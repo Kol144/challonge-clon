@@ -52,3 +52,20 @@ test('bloquea rutas fuera de assets', async () => {
 test('rechaza métodos distintos de GET', async () => {
   assert.equal((await request('/api/brawl-stars/players/2R20PL0UR', { method: 'POST' })).status, 404);
 });
+
+test('sirve los módulos, el cliente de sesiones y los estilos con sus MIME correctos', async () => {
+  for (const path of ['/bracket-app.js', '/tournament-sessions.js', '/tournament-simulation.js',
+    '/sessions-config.js', '/assets/vendor/qrcode-2.0.4.js', '/assets/vendor/supabase-2.120.0.js']) {
+    const response = await request(path);
+    assert.equal(response.status, 200);
+    assert.match(response.headers['content-type'], /^text\/javascript/);
+  }
+  assert.match((await request('/tournament-extras.css')).headers['content-type'], /^text\/css/);
+});
+
+test('la lista de rutas públicas excluye las migraciones y herramientas de verificación', async () => {
+  for (const path of ['/supabase/migrations/202612020003_private_tournaments.sql',
+    '/verification/sessions-api.cjs', '/assets/vendor/../server.js']) {
+    assert.equal((await request(path)).status, 404);
+  }
+});

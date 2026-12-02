@@ -20,3 +20,26 @@ Si el proxy anterior sigue activo con un token configurado en Render o Fly, reti
 ## Verificación
 
 Ejecuta `npm test` con Node 18 o posterior. Las pruebas usan respuestas simuladas y no requieren una clave. Para la prueba real, consulta un perfil desde Probar tag sin iniciar sesión y abre un cruce activo para comprobar el historial.
+
+## Sesiones privadas
+
+Las sesiones reutilizan este proyecto de Supabase y la clave **publicable** de navegador de `sessions-config.js`. Las invitaciones solo sirven para solicitar acceso. El administrador entra con una cuenta de Supabase Auth con correo y contraseña. Los árbitros usan una identidad anónima de Auth que conserva el navegador y que el propietario aprueba para esa sesión.
+
+Antes de habilitar las sesiones en GitHub Pages:
+
+1. Revisa y, tras autorizar el cambio, aplica únicamente la migración nueva `supabase/migrations/202612020003_private_tournaments.sql` al proyecto existente. Las migraciones anteriores y el despliegue de `brawl-api` se gestionan por separado.
+2. En **Authentication**, habilita el acceso anónimo y verifica el acceso por correo y contraseña para las cuentas de los administradores. Crea o invita a esas cuentas desde el panel, con correo confirmado. Mantén activados los límites de Auth para el alta anónima, además de los límites SQL por identidad y global. Las invitaciones de árbitro no crean cuentas de administrador.
+3. Verifica que la publicación **supabase_realtime** incluya `public.bb_session_notices`. La migración la añade. El canal solo lleva un aviso de cambio para la identidad autenticada. El cliente solicita los datos vigentes mediante RPC y el servidor vuelve a verificar el permiso.
+4. Prueba en perfiles independientes antes de publicar. Desde el menú de un torneo local, **Compartir torneo** crea una copia independiente en Supabase. **Sesiones privadas** en el inicio permite volver a abrirla. Los árbitros pueden guardar marcadores en cruces asignados y confirmar partidas que el administrador haya detectado mediante el seguimiento existente. La confirmación de una partida individual no cambia el marcador de la serie.
+5. Conserva las credenciales privadas de la función en Supabase. La clave publicable es la única que utiliza el navegador. La verificación con Brawl Stars en vivo requiere el origen permitido por la Edge Function (actualmente GitHub Pages).
+
+Los propietarios pueden corregir resultados confirmados. Cuando ya se generó una ronda a partir de ese resultado, se puede corregir el marcador manteniendo el ganador o empate. Finalizar la sesión invalida el código y deja el torneo en modo de consulta. Si se regeneró un código, comparte el nuevo con los árbitros que aún estaban pendientes.
+
+### Verificación local
+
+En un proyecto Supabase **local** con Docker, ejecuta `supabase start` y aplica las migraciones a la base local. Activa `enable_anonymous_sign_ins = true` en la sección `[auth]` de la configuración local. Reinicia el servicio local tras cambiar esa configuración. Se utiliza la API local estándar en `127.0.0.1:54321`.
+
+- Arranca la web con `PORT=3000 BRACKET_LOCAL_PUBLIC_KEY=<clave pública local> npm start`. El servidor acepta una clave publicable o JWT con rol `anon` y utiliza la URL de bucle local. Importa o crea un torneo, y crea una cuenta de administrador en Auth local antes de compartirlo.
+- Ejecuta `npm test` para probar el motor, la simulación, el servidor y la integración simulada de Brawl Stars.
+- Ejecuta `node verification/sessions-api.cjs` con `BRACKET_LOCAL_PUBLIC_KEY` y `BRACKET_LOCAL_SERVICE_KEY` del proyecto **local** en el entorno de la prueba. La segunda variable se usa exclusivamente en el proceso de verificación para aprovisionar cuentas de prueba. No se sirve al navegador.
+- Para la prueba de Chromium, instala `playwright-core` fuera del proyecto y ejecuta `node verification/browser.cjs` con esas variables y `NODE_PATH` apuntando a la instalación. Puedes pasar `--local-only` para omitir Supabase o `--sessions-only` para verificar únicamente las sesiones. `CHROMIUM` permite indicar la ruta del ejecutable.

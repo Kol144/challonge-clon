@@ -15,10 +15,9 @@ const makeRequest = (body, options = {}) => new Request(project + '/functions/v1
   method: 'POST', headers, body: JSON.stringify(body), ...options
 });
 
-test('GitHub Pages: inline script parses and public adapter is present', () => {
+test('GitHub Pages: scripts parse and public adapter is present', () => {
   const html = fs.readFileSync('index.html', 'utf8');
-  for (const [, body] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) new vm.Script(body);
-  for (const [, src] of html.matchAll(/<script src="\.\/([^"]+)"/g)) assert.ok(fs.existsSync(src), src);
+  for (const [, src] of html.matchAll(/<script src="\.\/([^"]+)"/g)) new vm.Script(fs.readFileSync(src, 'utf8'));
   assert.match(html, /brawl-connection\.js/);
   assert.doesNotMatch(html, /api-token|api-login|api-password|localhost|service_role|sb_secret_/);
 });
@@ -140,8 +139,7 @@ test('simulated valid history returns normalized data without error', async () =
 });
 
 test('simulated tournament and team forms save validated tags and reject duplicates', async () => {
-  const html = fs.readFileSync('index.html', 'utf8');
-  const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]).find(body => body.trim());
+  const script = fs.readFileSync('bracket-app.js', 'utf8');
   const elements = new Map(), storage = new Map();
   function element(selector) {
     if (!elements.has(selector)) {
@@ -167,6 +165,7 @@ test('simulated tournament and team forms save validated tags and reject duplica
   vm.runInNewContext(script, {
     document, window: { addEventListener() {} }, setTimeout() {}, clearInterval() {},
     requestAnimationFrame() {},
+    TournamentSessions: { mount: () => ({}) },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     BrawlStarsData: { ...api, loadPlayer: async tag => ({ name: 'Jugador ' + tag, trophies: 123, icon: { id: 1 } }) },
     TournamentBracket: { ...bracket, render() {} }
