@@ -215,3 +215,39 @@ test('los grupos generan playoffs con los dos primeros de cada grupo', () => {
   assert.equal(playoffs.phase, 'playoffs');
   assert.equal(playoffs.matches.length, 2);
 });
+
+test('hasPlayedMatches ignora los BYE y detecta partidos reales', () => {
+  const tournament = makeTournament(3);
+  Bracket.prepareRounds(tournament);
+  assert.equal(Bracket.hasPlayedMatches(tournament), false);
+  const realIndex = tournament.rounds[0].matches.findIndex(match => !match.bye);
+  Bracket.setWinner(tournament, 0, realIndex, tournament.rounds[0].matches[realIndex].teamIds[0]);
+  assert.equal(Bracket.hasPlayedMatches(tournament), true);
+});
+
+test('removeTeam y resetBracket actualizan rondas antes de jugar y bloquean tras empezar', () => {
+  const tournament = makeTournament(4);
+  tournament.format = 'roundrobin';
+  Bracket.prepareRounds(tournament);
+  assert.equal(Bracket.removeTeam(tournament, 't4'), true);
+  assert.equal(tournament.teams.length, 3);
+  assert.equal(tournament.rounds.length, 3);
+  assert.equal(Bracket.resetBracket(tournament), true);
+  Bracket.setScore(tournament, 0, 0, 1, 0);
+  assert.equal(Bracket.removeTeam(tournament, 't1'), false);
+  assert.equal(Bracket.resetBracket(tournament), false);
+});
+
+test('render muestra marcadores en filas y separa secciones en doble eliminación sin marcar rondas intermedias como final', () => {
+  const tournament = makeTournament(4);
+  tournament.format = 'double';
+  tournament.scoring = { bestOf: 3 };
+  Bracket.prepareRounds(tournament);
+  Bracket.setScore(tournament, 0, 0, 2, 1);
+  const area = { innerHTML: '', onclick: null, onkeydown: null, querySelectorAll: () => [] };
+  Bracket.render(tournament, area, { escapeHtml: s => String(s), save: () => {}, toast: () => {}, openMatch: () => {}, onUpdate: () => {} });
+  assert.match(area.innerHTML, /class="team-score is-winner">2</);
+  assert.match(area.innerHTML, /class="team-score">1</);
+  assert.match(area.innerHTML, /CUADRO DE GANADORES/);
+  assert.equal(tournament.rounds[0].isFinal, false);
+});
