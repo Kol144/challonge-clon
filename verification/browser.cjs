@@ -2,9 +2,8 @@
 
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
-const { createOwner } = require('./sessions-api.cjs');
 
-const site = 'http://127.0.0.1:3000';
+const site = process.env.BRACKET_SITE || 'http://127.0.0.1:3000';
 const timeout = 12000;
 
 async function visible(locator, limit = timeout) {
@@ -31,7 +30,7 @@ async function menu(page, action) {
 async function join(page, name, code) {
   await page.getByRole('button', { name: /Unirse a una sesión/i }).click();
   await page.locator('#session-referee-name').fill(name);
-  await page.locator('#session-invite').fill(code.toLowerCase());
+  await page.locator('#session-invite').fill(code);
   assert.equal(await page.locator('#session-invite').inputValue(), code);
   await page.getByRole('button', { name: 'Unirse al torneo' }).click();
 }
@@ -122,9 +121,9 @@ async function pagesPaths(browser) {
     url.pathname = url.pathname.replace(/^\/challonge-clon/, '');
     await route.fulfill({ response: await route.fetch({ url: url.href }) });
   });
-  await page.goto(site + '/challonge-clon/#sesion=K7X9M2');
-  await visible(page.getByRole('dialog', { name: 'Unirse a una sesión' }));
-  assert.equal(await page.locator('#session-invite').inputValue(), 'K7X9M2');
+  await page.goto(site + '/challonge-clon/#sesion=012345');
+  await visible(page.getByRole('dialog', { name: 'Entrar como árbitro' }));
+  assert.equal(await page.locator('#session-invite').inputValue(), '012345');
   assert.equal(new URL(page.url()).hash, '');
   assert.deepEqual(errors, []);
   await page.close();
@@ -132,40 +131,26 @@ async function pagesPaths(browser) {
 }
 
 async function sharedFeatures(browser) {
-  const adminUser = await createOwner();
   const adminContext = await browser.newContext();
   const refContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const rejectedContext = await browser.newContext();
-  const [admin, ref, rejected] = await Promise.all([adminContext.newPage(), refContext.newPage(), rejectedContext.newPage()]);
-  const errors = [admin, ref, rejected].map(errorsOn);
-  await Promise.all([admin, ref, rejected].map(page => page.goto(site)));
+  const [admin, ref] = await Promise.all([adminContext.newPage(), refContext.newPage()]);
+  const errors = [admin, ref].map(errorsOn);
+  await Promise.all([admin, ref].map(page => page.goto(site)));
   await newTournament(admin, 'Copa compartida');
   await menu(admin, 'Equipos');
   await addTeam(admin, 'Alfa');
   await addTeam(admin, 'Beta');
-  await menu(admin, 'Compartir torneo');
-  await admin.locator('#session-email').fill(adminUser.email);
-  await admin.locator('#session-password').fill(adminUser.password);
-  await admin.getByRole('button', { name: 'Entrar como administrador' }).click();
-  await admin.getByRole('button', { name: 'Crear copia compartida del torneo' }).click();
-  await admin.getByRole('button', { name: 'Mostrar código' }).click();
+  await menu(admin, 'Códigos de árbitro');
+  await admin.getByRole('button', { name: 'Generar código' }).click();
+  await matchText(admin.locator('.session-code'), /^\d{6}$/);
   const code = await admin.locator('.session-code').innerText();
   await admin.getByRole('button', { name: 'Ver código QR' }).click();
   await visible(admin.getByRole('img', { name: /Código QR/ }));
-  await join(ref, 'Principal', code === 'A2AAAA' ? 'B2BBBB' : 'A2AAAA');
+  await join(ref, 'Principal', code === '000000' ? '000001' : '000000');
   await matchText(ref.locator('#sessions-status'), /no está disponible/);
   await ref.locator('#session-invite').fill(code);
   await ref.getByRole('button', { name: 'Unirse al torneo' }).click();
-  await matchText(ref.locator('#sessions-status'), /Esperando autorización/);
-  await ref.reload();
-  await matchText(ref.locator('#sessions-status'), /Esperando autorización/);
-  await admin.locator('.session-member').filter({ hasText: 'Principal' }).getByRole('button', { name: 'Aceptar' }).click({ timeout: 10000 });
   await visible(ref.locator('#bracket-area .match[role=button]'), 10000);
-
-  await join(rejected, 'Rechazado', code);
-  await matchText(rejected.locator('#sessions-status'), /Esperando autorización/);
-  await admin.locator('.session-member').filter({ hasText: 'Rechazado' }).getByRole('button', { name: 'Rechazar' }).click({ timeout: 10000 });
-  await matchText(rejected.locator('#sessions-status'), /rechazó la solicitud/);
 
   await ref.locator('#bracket-area .match[role=button]').click();
   assert.equal(await ref.locator('[data-save-score]').count(), 0);
@@ -193,12 +178,18 @@ async function sharedFeatures(browser) {
   await visible(ref.locator('.match-hint').filter({ hasText: /2 – 1/ }), 10000);
   await ref.locator('#bracket-area .match[role=button]').click();
   assert.equal(await ref.locator('[data-save-score]').count(), 0);
-  await menu(admin, 'Gestionar sesión');
+  await admin.reload();
+  await visible(admin.locator('.match-hint').filter({ hasText: /2 – 1/ }), 10000);
+  await menu(admin, 'Códigos de árbitro');
+  admin.once('dialog', dialog => dialog.accept());
   await admin.locator('.session-member').filter({ hasText: 'Principal' }).getByRole('button', { name: 'Expulsar' }).click();
   await visible(ref.getByRole('button', { name: /Unirse a una sesión/i }), 10000);
+  assert.notEqual(await admin.locator('.session-code').innerText(), code);
+  await join(ref, 'Principal', code);
+  await matchText(ref.locator('#sessions-status'), /no está disponible/);
   assert.deepEqual(errors.flat(), []);
-  await Promise.all([adminContext.close(), refContext.close(), rejectedContext.close()]);
-  console.log('Chromium en tres contextos: Auth real, QR, aprobación y rechazo, asignación, Realtime, reconexión y expulsión.');
+  await Promise.all([adminContext.close(), refContext.close()]);
+  console.log('Chromium en dos perfiles: PIN sin cuenta, QR, permisos, marcador, reconexión y expulsión.');
 }
 
 (async () => {

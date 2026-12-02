@@ -55,7 +55,7 @@ test('rechaza métodos distintos de GET', async () => {
 
 test('sirve los módulos, el cliente de sesiones y los estilos con sus MIME correctos', async () => {
   for (const path of ['/bracket-app.js', '/tournament-sessions.js', '/tournament-simulation.js',
-    '/sessions-config.js', '/assets/vendor/qrcode-2.0.4.js', '/assets/vendor/supabase-2.120.0.js']) {
+    '/sessions-config.js', '/assets/vendor/qrcode-2.0.4.js']) {
     const response = await request(path);
     assert.equal(response.status, 200);
     assert.match(response.headers['content-type'], /^text\/javascript/);
@@ -64,8 +64,8 @@ test('sirve los módulos, el cliente de sesiones y los estilos con sus MIME corr
 });
 
 test('la lista de rutas públicas excluye las migraciones y herramientas de verificación', async () => {
-  for (const path of ['/supabase/migrations/202612020003_private_tournaments.sql',
-    '/verification/sessions-api.cjs', '/assets/vendor/../server.js']) {
+  for (const path of ['/session-server.js',
+    '/.bracket-sessions/test.json', '/assets/vendor/../server.js']) {
     assert.equal((await request(path)).status, 404);
   }
 });

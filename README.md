@@ -2,11 +2,11 @@
 
 La vista **Resultado de prueba** usa la plantilla `assets/resultado-plantilla.jpeg`, la tipografía `assets/spray-letters.otf`, los retratos de `assets/brawlers/` y los iconos de modo guardados en `assets/modes/` y la corona estelar transparente `assets/corona-estelar.png`. `assets/brawlers.json` enumera los 108 retratos disponibles. Los iconos de modo se obtuvieron del CDN público de Brawlify. Los recursos se sirven desde el mismo origen y se pueden empaquetar junto con la web al publicarla o convertirla en app.
 
-La web conecta con Brawl Stars mediante una Edge Function de Supabase. Sigue [la guía de instalación y acceso](SUPABASE.md) para publicar la función, autorizar cuentas y activar el seguimiento. El servidor Node es opcional y solo sirve archivos estáticos para vista local.
+La web conecta con Brawl Stars mediante una Edge Function de Supabase. Sigue [la guía de instalación y acceso](SUPABASE.md) para publicar la función y activar el seguimiento.
 
 ## Verificación
 
-Ejecuta `npm test`. La conexión a Supabase y a Brawl Stars se simula en las pruebas; la prueba con credenciales se describe en la guía.
+Ejecuta `npm test`. Las respuestas de Brawl Stars se simulan en la suite. Las pruebas de árbitros usan el servidor Node real.
 
 ## Almacenamiento local
 
@@ -26,4 +26,10 @@ Puedes elegir BO1, BO3, BO5 o BO7 en las reglas del torneo, en cada ronda y en l
 
 Desde el inicio puedes abrir **Modo simulación** para generar entre 2 y 32 equipos ficticios y simular cruces, rondas o un torneo completo. La simulación se guarda por separado en el navegador y usa el mismo motor de competición.
 
-Para crear o unirte a una sesión de árbitros, sigue la [configuración de sesiones privadas](SUPABASE.md#sesiones-privadas).
+### Códigos de árbitro
+
+En un torneo abierto, entra en **☰ → Códigos de árbitro → Generar código**. Comparte el PIN de seis dígitos o el QR. El árbitro entra desde **Unirse a una sesión** con su nombre y el PIN. El organizador asigna los enfrentamientos desde el mismo panel. El acceso de organizador queda en el navegador que generó el código. Los códigos duran dos horas y se pueden regenerar o bloquear. Expulsar a un árbitro también cambia el código.
+
+- **Servidor de Bracket Brawl.** Arranca con `npm start`. Si ambos dispositivos están en la misma red, accede desde ellos a la dirección del equipo que ejecuta Node. El servidor guarda las salas en `.bracket-sessions/` o en `BRACKET_SESSION_DIR`. En contenedores, usa una carpeta persistente y una sola instancia de Node.
+- **GitHub Pages.** Para el acceso por Internet desde la web pública hace falta un servidor de Bracket Brawl accesible por HTTPS. Configura su URL terminada en `/api/sessions/` en `sessions-config.js`, añade su origen a `connect-src` en `index.html` y autoriza el origen de Pages con `ALLOWED_ORIGINS` en el servidor.
+- **Verificación.** Con el servidor iniciado, ejecuta `node verification/browser.cjs` con `playwright-core` disponible y `CHROMIUM` si necesitas indicar el ejecutable. `BRACKET_SITE` permite usar un puerto de prueba distinto.

@@ -1,5 +1,3 @@
-// Only the public browser key belongs here. Session permissions are enforced in Postgres.
-globalThis.BracketSessionsConfig = Object.freeze({
-  url: 'https://idypfbtaplzykcnftosz.supabase.co',
-  key: 'sb_publishable_SCE9ITkOx8dFUpX2LBFKSA_DJ4ImsAN'
-});
+// Leave empty when the site runs on server.js. For GitHub Pages, set the HTTPS URL
+// ending in /api/sessions/ of a Bracket Brawl server that permits this site's origin.
+globalThis.BracketSessionsConfig = Object.freeze({ url: '' });
