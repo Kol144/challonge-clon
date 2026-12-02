@@ -261,7 +261,7 @@ function openTournament(id){polls.clear();activeId=id;if(trackingTimer)clearInte
     for (let step = 0; step < 9; step++) {
       const size = (min + max) / 2;
       label.style.fontSize = size + 'px';
-      if (text.scrollWidth <= width && text.offsetHeight <= height - 1) min = size;
+      if (text.scrollWidth <= (mode ? text.clientWidth : width) && text.offsetHeight <= height - 1) min = size;
       else max = size;
     }
     label.style.fontSize = min + 'px';
