@@ -29,6 +29,17 @@
     };
   }
 
+  function scorePair(value) {
+    return Array.isArray(value) && value.length === 2 &&
+      value.every(score => Number.isSafeInteger(score) && score >= 0) ? [...value] : null;
+  }
+
+  function seriesResult(scores, bestOf) {
+    const pair = scorePair(scores);
+    return pair && [3, 5].includes(bestOf) && Math.max(...pair) <= (bestOf + 1) / 2
+      ? { scores: pair, bestOf } : null;
+  }
+
   function normalizeBattleLog(payload) {
     const items = Array.isArray(payload) ? payload : payload?.items;
     if (!Array.isArray(items)) throw new TypeError('La respuesta del historial no contiene una lista de partidas.');
@@ -55,6 +66,9 @@
       return {
         battleTime: typeof entry?.battleTime === 'string' ? entry.battleTime : null,
         result: typeof battle.result === 'string' ? battle.result : null,
+        goals: scorePair(battle.goals) || scorePair(battle.teamGoals),
+        series: seriesResult(battle.series?.scores ?? battle.series?.score ?? battle.seriesScore ?? battle.seriesScores,
+          battle.series?.bestOf ?? battle.bestOf),
         type: typeof battle.type === 'string' ? battle.type : null,
         trophyChange: Number.isFinite(battle.trophyChange) ? battle.trophyChange : null,
         duration: Number.isFinite(battle.duration) ? battle.duration : null,
@@ -111,7 +125,13 @@
       const prior = byKey.get(key);
       const reports = [...new Map([...battleReports(prior || {}), ...battleReports(battle)]
         .filter(report => report.tag).map(report => [report.tag, report])).values()];
+      // Keep scores aligned to the same team order as the retained rosters.
+      const reversed = prior && prior.teams?.length === 2 && battle.teams?.length === 2 &&
+        roster(prior.teams[0]) === roster(battle.teams[1]);
+      const aligned = scores => reversed && scores ? [...scores].reverse() : scores;
       byKey.set(key, { ...battle, ...prior,
+        goals: prior?.goals ?? aligned(battle.goals),
+        series: prior?.series ?? (battle.series ? { ...battle.series, scores: aligned(battle.series.scores) } : null),
         mode: prior?.mode || battle.mode, map: prior?.map || battle.map,
         starPlayer: prior?.starPlayer?.available ? prior.starPlayer : battle.starPlayer,
         reports
@@ -149,5 +169,5 @@
     return battles;
   }
 
-  return { cleanTag, normalizeBattleLog, loadPlayer, loadPlayerBattleLog, battleTime, battleKey, battleReports, mergeBattles, formatBattleTime, roster };
+  return { cleanTag, scorePair, seriesResult, normalizeBattleLog, loadPlayer, loadPlayerBattleLog, battleTime, battleKey, battleReports, mergeBattles, formatBattleTime, roster };
 });
