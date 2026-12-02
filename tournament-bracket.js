@@ -92,8 +92,9 @@
     return matches;
   }
 
-  function createInitialRound(teamIds) {
-    const entrants = shuffled(teamIds.filter(Boolean));
+  function buildBracketRound(teamIds, shouldShuffle = true) {
+    const clean = teamIds.filter(Boolean);
+    const entrants = shouldShuffle ? shuffled(clean) : clean;
     if (entrants.length < 2) return null;
     const bracketSize = nextPowerOfTwo(entrants.length);
     const byes = bracketSize - entrants.length;
@@ -104,39 +105,34 @@
     return { name: roundName(bracketSize), teamCount: bracketSize, matches, seeded: true, isFinal: bracketSize === 2, bracket: 'winners' };
   }
 
+  function createInitialRound(teamIds) {
+    return buildBracketRound(teamIds, true);
+  }
+
   function createSeededRound(teamIds) {
-    const entrants = teamIds.filter(Boolean);
-    if (entrants.length < 2) return null;
-    const bracketSize = nextPowerOfTwo(entrants.length);
-    const byes = bracketSize - entrants.length;
-    const matches = entrants.slice(0, byes).map(id => makeMatch([id, null]));
-    for (let index = byes; index < entrants.length; index += 2) matches.push(makeMatch([entrants[index], entrants[index + 1]]));
-    return { name: roundName(bracketSize), teamCount: bracketSize, matches, seeded: true, isFinal: bracketSize === 2, bracket: 'winners' };
+    return buildBracketRound(teamIds, false);
+  }
+
+  function buildNextBracketRound(winnerIds, shouldShuffle = true) {
+    const clean = winnerIds.filter(Boolean);
+    const ids = shouldShuffle ? shuffled(clean) : clean;
+    return {
+      name: roundName(ids.length),
+      teamCount: ids.length,
+      matches: Array.from({ length: Math.floor(ids.length / 2) }, (_, index) => makeMatch([ids[index * 2], ids[index * 2 + 1]])),
+      seeded: true,
+      isFinal: ids.length === 2,
+      bracket: 'winners'
+    };
   }
 
   function createNextRound(winnerIds) {
-    const ids = shuffled(winnerIds.filter(Boolean));
-    return {
-      name: roundName(ids.length),
-      teamCount: ids.length,
-      matches: Array.from({ length: Math.floor(ids.length / 2) }, (_, index) => makeMatch([ids[index * 2], ids[index * 2 + 1]])),
-      seeded: true,
-      isFinal: ids.length === 2,
-      bracket: 'winners'
-    };
+    return buildNextBracketRound(winnerIds, true);
   }
 
   function createSeededNextRound(winnerIds) {
-    const ids = winnerIds.filter(Boolean);
-    if (ids.length < 2) return null;
-    return {
-      name: roundName(ids.length),
-      teamCount: ids.length,
-      matches: Array.from({ length: Math.floor(ids.length / 2) }, (_, index) => makeMatch([ids[index * 2], ids[index * 2 + 1]])),
-      seeded: true,
-      isFinal: ids.length === 2,
-      bracket: 'winners'
-    };
+    if (winnerIds.filter(Boolean).length < 2) return null;
+    return buildNextBracketRound(winnerIds, false);
   }
 
   function createBronzeRound(loserIds) {
@@ -267,12 +263,13 @@
 
   function updateRecords(tournament) {
     const scoring = normalizeScoring(tournament.scoring);
+    const teamMap = new Map((tournament.teams || []).map(team => [team.id, team]));
     tournament.teams.forEach(team => { team.wins = 0; team.draws = 0; team.losses = 0; team.points = 0; });
     (tournament.rounds || []).forEach(round => (round.matches || []).forEach(match => {
       if (!matchCountsForPoints(tournament, match, scoring)) return;
       const [firstId, secondId] = match.teamIds;
-      const first = tournament.teams.find(team => team.id === firstId);
-      const second = tournament.teams.find(team => team.id === secondId);
+      const first = teamMap.get(firstId);
+      const second = teamMap.get(secondId);
       if (match.draw) {
         if (first) { first.draws += 1; first.points += scoring.draw; }
         if (second) { second.draws += 1; second.points += scoring.draw; }
@@ -539,11 +536,25 @@
     return top || null;
   }
 
+  function hasPlayedMatches(tournament) {
+    if (!tournament) return false;
+    if (tournament.startedAt) return true;
+    return (tournament.rounds || []).some(round => (round.matches || []).some(match => {
+      if (!match || match.bye || !match.teamIds?.[1]) return false;
+      if (match.winnerId || match.draw) return true;
+      if (Array.isArray(match.scores) && match.scores.some(score => score !== null && score !== undefined)) return true;
+      if (Array.isArray(match.apiGames) && match.apiGames.length > 0) return true;
+      return Boolean(match.apiStartedAt);
+    }));
+  }
+
   function prepareRounds(tournament) {
     const format = normalizeFormat(tournament.format);
     const ids = (tournament.teams || []).map(team => team.id);
+    if (format !== 'groups') tournament.groups = undefined;
     if (ids.length < 2) {
       tournament.rounds = [];
+      tournament.groups = undefined;
       return tournament.rounds;
     }
     if (format === 'roundrobin') tournament.rounds = createRoundRobinRounds(ids);
@@ -555,6 +566,22 @@
     } else tournament.rounds = [createInitialRound(ids)].filter(Boolean);
     updateRecords(tournament);
     return tournament.rounds;
+  }
+
+  function removeTeam(tournament, teamId) {
+    if (!tournament || !teamId || hasPlayedMatches(tournament)) return false;
+    const before = (tournament.teams || []).length;
+    tournament.teams = (tournament.teams || []).filter(team => team.id !== teamId);
+    if (tournament.teams.length === before) return false;
+    prepareRounds(tournament);
+    return true;
+  }
+
+  function resetBracket(tournament) {
+    if (!tournament || hasPlayedMatches(tournament)) return false;
+    tournament.groups = undefined;
+    prepareRounds(tournament);
+    return true;
   }
 
   // --- Datos de la API ---
@@ -666,7 +693,7 @@
     const emptyTitle = options.trackingError ? 'No se pudo consultar la API' : configured ? 'Esperando datos de la API' : 'API sin conectar';
     const emptyMessage = options.trackingError || (configured
       ? 'No se ha encontrado en el historial una batalla entre estos dos equipos. Los datos aparecerán cuando la partida esté registrada en Brawl Stars.'
-      : 'Comprueba la conexión en Equipos → Probar tag.');
+      : 'Conecta la API desde el menú Brawl Stars API para vincular las selecciones del historial a este enfrentamiento.');
     const meta = battle
       ? '<div class="match-api-meta"><span><small>MODO</small><strong>' + escape(displayMode(battle.mode)) + '</strong></span><span><small>MAPA</small><strong>' + escape(battle.map || 'Sin datos') + '</strong></span><span><small>HISTORIAL</small><strong>' + escape(api.formatBattleTime(battle.battleTime)) + '</strong></span></div>'
       : '<div class="match-api-empty"><strong>' + escape(emptyTitle) + '</strong><p>' + escape(emptyMessage) + '</p></div>';
@@ -705,9 +732,59 @@
     });
   }
 
+  function drawBracketConnectors(area) {
+    const grids = area.querySelectorAll('.bracket-grid[data-connectors="true"]');
+    grids.forEach(grid => {
+      const svg = grid.querySelector('.bracket-connectors');
+      if (!svg) return;
+      const roundEls = [...grid.querySelectorAll(':scope > .round')];
+      if (roundEls.length < 2) { svg.innerHTML = ''; return; }
+      const gridRect = grid.getBoundingClientRect();
+      const width = Math.max(grid.scrollWidth, Math.ceil(gridRect.width));
+      const height = Math.max(grid.scrollHeight, Math.ceil(gridRect.height));
+      svg.setAttribute('width', String(width));
+      svg.setAttribute('height', String(height));
+      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      const paths = [];
+      for (let r = 0; r < roundEls.length - 1; r += 1) {
+        const currentCards = [...roundEls[r].querySelectorAll('.match[data-match-teams]')];
+        const nextCards = [...roundEls[r + 1].querySelectorAll('.match[data-match-teams]')];
+        if (!currentCards.length || !nextCards.length) continue;
+        currentCards.forEach(card => {
+          const winnerId = card.dataset.winnerId || '';
+          const teams = card.dataset.matchTeams ? card.dataset.matchTeams.split(',') : [];
+          let target = null;
+          if (winnerId) {
+            target = nextCards.find(next => (next.dataset.matchTeams || '').split(',').includes(winnerId));
+          } else {
+            target = nextCards.find(next => {
+              const nextTeams = (next.dataset.matchTeams || '').split(',');
+              return teams.some(id => id && nextTeams.includes(id));
+            });
+          }
+          if (!target) return;
+          const fromRect = card.getBoundingClientRect();
+          const toRect = target.getBoundingClientRect();
+          const x1 = Math.round(fromRect.right - gridRect.left);
+          const y1 = Math.round(fromRect.top + fromRect.height / 2 - gridRect.top);
+          const x2 = Math.round(toRect.left - gridRect.left);
+          const y2 = Math.round(toRect.top + toRect.height / 2 - gridRect.top);
+          if (x2 <= x1) return;
+          const midX = Math.round(x1 + (x2 - x1) / 2);
+          const cls = winnerId ? 'connector-path connector-decided' : 'connector-path';
+          paths.push(`<path class="${cls}" d="M ${x1} ${y1} H ${midX} V ${y2} H ${x2}" />`);
+        });
+      }
+      svg.innerHTML = paths.join('');
+    });
+  }
+
+  let activeResizeCleanup = null;
+
   function render(tournament, area, options) {
     const escape = options.escapeHtml;
     const format = normalizeFormat(tournament.format);
+    if (activeResizeCleanup) { activeResizeCleanup(); activeResizeCleanup = null; }
     if (!tournament.teams.length) {
       area.innerHTML = '<div class="empty-state"><strong>Tu bracket empieza con los equipos</strong>Añade participantes desde el menú Equipos.</div>';
       return;
@@ -726,7 +803,11 @@
       round.isBronze = round.isBronze || round.name === 'PARTIDO POR EL BRONCE';
       const elimination = isEliminationRound(tournament, round);
       if (elimination && !round.isFinal) {
-        round.isFinal = round.name === 'GRAN FINAL' || round.bracket === 'final' || (index === rounds.length - 1 && round.matches.length === 1 && !round.isBronze);
+        if (format === 'double') {
+          round.isFinal = round.bracket === 'final' || round.name === 'GRAN FINAL';
+        } else {
+          round.isFinal = round.name === 'GRAN FINAL' || round.bracket === 'final' || (index === rounds.length - 1 && round.matches.length === 1 && !round.isBronze && round.teamCount <= 2);
+        }
       }
       round.matches.forEach(match => {
         match.scores = Array.isArray(match.scores) ? match.scores : [null, null];
@@ -734,26 +815,33 @@
         if (match.bye && !match.winnerId) match.winnerId = match.teamIds[0];
       });
     });
-    const teamById = id => tournament.teams.find(team => team.id === id);
+    const teamMap = new Map(tournament.teams.map(team => [team.id, team]));
+    const teamById = id => teamMap.get(id);
     const champion = championOf(tournament);
-    const columns = rounds.map((round, roundIndex) => {
+    const scoring = normalizeScoring(tournament.scoring);
+
+    const renderRoundColumn = (round, roundIndex) => {
       const cards = round.matches.map((match, matchIndex) => {
         const one = teamById(match.teamIds[0]);
         const two = teamById(match.teamIds[1]);
         const label = match.isBronze ? 'PARTIDO POR EL BRONCE' : round.name;
         const title = one && two ? one.name + ' vs ' + two.name : (one?.name || 'Partido');
         const loserId = match.winnerId && two ? match.teamIds.find(id => id !== match.winnerId) : null;
-        const cardClass = 'match' + (round.isFinal ? ' final-card' : '') + (match.isBronze ? ' bronze-card' : '') + (!two ? ' bye-match' : '') + (match.draw ? ' draw-match' : '');
-        const teamRow = team => {
+        const cardClass = 'match' + (round.isFinal ? ' final-card' : '') + (match.isBronze ? ' bronze-card' : '') + (!two ? ' bye-match' : '') + (match.draw ? ' draw-match' : '') + (match.winnerId && two ? ' decided-match' : '');
+        const hasScores = two && Array.isArray(match.scores) && match.scores.some(score => score !== null && score !== undefined);
+        const teamRow = (team, slotIndex) => {
           const isWinner = match.winnerId === team?.id;
           const crown = isWinner ? '<img class="winner-crown" src="./assets/corona-estelar.png" alt="" aria-hidden="true">' : '';
-          return '<div class="team-row' + (isWinner ? ' winner' : '') + (loserId === team?.id ? ' eliminated' : '') + '"><span class="team-name">' + (team ? escape(team.name) : 'Por decidir') + crown + '</span>' + (isWinner ? '<small class="winner-label">GANADOR</small>' : '') + '</div>';
+          const scoreVal = hasScores ? (match.scores[slotIndex] ?? '–') : null;
+          const scoreBadge = scoreVal !== null ? '<span class="team-score' + (isWinner ? ' is-winner' : '') + '">' + escape(scoreVal) + '</span>' : '';
+          return '<div class="team-row' + (isWinner ? ' winner' : '') + (loserId === team?.id ? ' eliminated' : '') + '"><span class="team-name">' + (team ? escape(team.name) : 'Por decidir') + crown + '</span>' + scoreBadge + (isWinner ? '<small class="winner-label">GANADOR</small>' : '') + '</div>';
         };
         const hint = two
-          ? (match.draw ? 'EMPATE' : (Array.isArray(match.scores) && match.scores.some(score => score !== null) ? 'Marcador ' + match.scores.map(score => score ?? '–').join(' – ') : 'Pulsa para elegir el ganador provisional'))
+          ? (match.draw ? 'EMPATE' : (hasScores ? 'BO' + scoring.bestOf + ' · Marcador ' + match.scores.map(score => score ?? '–').join(' – ') : (match.winnerId ? 'BO' + scoring.bestOf + ' · Ganador confirmado' : 'Pulsa para decidir')))
           : '';
-        return '<article class="' + cardClass + '" ' + (two ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
-          '<div class="match-kicker">' + escape(label) + '</div>' + teamRow(one) + (two ? teamRow(two) : '<div class="team-row bye-label">PASA DIRECTAMENTE</div>') +
+        const matchTeamsAttr = ' data-match-teams="' + escape(match.teamIds.filter(Boolean).join(',')) + '" data-winner-id="' + escape(match.winnerId || '') + '"';
+        return '<article class="' + cardClass + '"' + matchTeamsAttr + ' ' + (two ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
+          '<div class="match-kicker">' + escape(label) + '</div>' + teamRow(one, 0) + (two ? teamRow(two, 1) : '<div class="team-row bye-label">PASA DIRECTAMENTE</div>') +
           (two ? '<div class="match-hint">' + escape(hint) + '</div>' : '') + '</article>';
       }).join('');
       const label = nextRoundLabel(tournament, round);
@@ -762,9 +850,53 @@
         : null;
       const advanceButton = advanceText ? '<button type="button" class="advance-round" data-advance-round="' + roundIndex + '">' + escape(advanceText) + '</button>' : '';
       return '<section class="round"><h3>' + escape(round.name) + '</h3>' + cards + advanceButton + '</section>';
-    }).join('');
-    area.innerHTML = '<div class="bracket-grid" style="grid-template-columns:repeat(' + rounds.length + ',minmax(250px,1fr))">' + columns + '</div>' +
+    };
+
+    const renderGrid = (entries, useConnectors, sectionTitle) => {
+      if (!entries.length) return '';
+      const cols = entries.map(entry => renderRoundColumn(entry.round, entry.roundIndex)).join('');
+      const svg = useConnectors && entries.length > 1 ? '<svg class="bracket-connectors" aria-hidden="true"></svg>' : '';
+      const grid = '<div class="bracket-grid" data-connectors="' + (useConnectors ? 'true' : 'false') + '" style="grid-template-columns:repeat(' + entries.length + ',minmax(250px,1fr))">' + svg + cols + '</div>';
+      return sectionTitle ? '<section class="bracket-section"><div class="bracket-section-title">' + escape(sectionTitle) + '</div>' + grid + '</section>' : grid;
+    };
+
+    const indexed = rounds.map((round, roundIndex) => ({ round, roundIndex }));
+    let contentHtml = '';
+    if (format === 'double') {
+      const winners = indexed.filter(item => !item.round.isFinal && item.round.bracket !== 'losers' && item.round.bracket !== 'final');
+      const losers = indexed.filter(item => item.round.bracket === 'losers');
+      const finals = indexed.filter(item => item.round.bracket === 'final' || item.round.isFinal);
+      contentHtml = '<div class="bracket-sections">' +
+        renderGrid(winners, true, 'CUADRO DE GANADORES') +
+        renderGrid(losers, true, 'REPESCA · LOSERS') +
+        renderGrid(finals, false, 'GRAN FINAL') +
+        '</div>';
+    } else if (format === 'groups') {
+      const groupEntries = indexed.filter(item => item.round.phase !== 'playoffs' && !item.round.isBronze);
+      const playoffEntries = indexed.filter(item => item.round.phase === 'playoffs' || item.round.isBronze);
+      contentHtml = '<div class="bracket-sections">' +
+        renderGrid(groupEntries, false, 'FASE DE GRUPOS') +
+        renderGrid(playoffEntries, true, 'PLAYOFFS') +
+        '</div>';
+    } else {
+      const treeConnectors = format === 'knockout';
+      contentHtml = renderGrid(indexed, treeConnectors, '');
+    }
+
+    area.innerHTML = contentHtml +
       (champion ? '<div class="champion"><span class="eyebrow">CAMPEÓN</span><strong>' + escape(champion.name) + '</strong></div>' : '');
+
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => drawBracketConnectors(area));
+    } else {
+      drawBracketConnectors(area);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      const onResize = () => drawBracketConnectors(area);
+      window.addEventListener('resize', onResize);
+      activeResizeCleanup = () => window.removeEventListener('resize', onResize);
+    }
+
     area.onclick = event => {
       const advanceButton = event.target.closest('[data-advance-round]');
       if (advanceButton) {
@@ -794,6 +926,7 @@
     createRoundRobinRounds, createGroupRounds, createPlayoffRound, createSwissRound, swissRoundLimit,
     setWinner, clearWinner, setScore, advanceRound, updateRecords, normalizeScoring, normalizeFormat, normalizeBestOf,
     seriesTarget, rankTeams, rankTeamsOf, championOf, prepareRounds, matchDecided,
+    hasPlayedMatches, removeTeam, resetBracket,
     roundLocked, battleCandidates, recordApiBattle,
     FORMATS, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails
   };
