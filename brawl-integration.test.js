@@ -10,9 +10,7 @@ const tag = '#8PJRRG2C';
 const second = '#PCPRPJV';
 const origin = 'https://kol144.github.io';
 const project = 'https://supabase.example';
-const publicKey = 'sb_publishable_simulated';
-const jwt = 'simulated.session.signature';
-const headers = { origin, 'content-type': 'application/json', apikey: publicKey, authorization: 'Bearer ' + jwt };
+const headers = { origin, 'content-type': 'application/json' };
 const makeRequest = (body, options = {}) => new Request(project + '/functions/v1/brawl-api', {
   method: 'POST', headers, body: JSON.stringify(body), ...options
 });
@@ -22,10 +20,10 @@ test('GitHub Pages: inline script parses and public adapter is present', () => {
   for (const [, body] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) new vm.Script(body);
   for (const [, src] of html.matchAll(/<script src="\.\/([^"]+)"/g)) assert.ok(fs.existsSync(src), src);
   assert.match(html, /brawl-connection\.js/);
-  assert.doesNotMatch(html, /api-token|localhost|service_role|sb_secret_/);
+  assert.doesNotMatch(html, /api-token|api-login|api-password|localhost|service_role|sb_secret_/);
 });
 
-test('simulated Edge authentication, CORS, validation, profile, history and failures', async () => {
+test('simulated public Edge requests, CORS, quota, profile, history and failures', async () => {
   const { createHandler } = await import('./supabase/functions/brawl-api/handler.mjs');
   let auth = 'ok';
   let upstreamStatus = 200;
@@ -33,10 +31,11 @@ test('simulated Edge authentication, CORS, validation, profile, history and fail
   let upstreamCalls = 0;
   let drop = false;
   const handler = createHandler({
-    origin, token: 'server-only', projectUrl: project,
+    origin, token: 'server-only', serviceKey: 'database-only', projectUrl: project,
     fetcher: async (url, opts) => {
       if (url.startsWith(project)) {
-        assert.equal(opts.headers.Authorization, 'Bearer ' + jwt);
+        assert.equal(opts.headers.Authorization, 'Bearer database-only');
+        assert.ok(url.endsWith('/rest/v1/rpc/consume_public_brawl_quota'));
         return Response.json(auth, { status: quotaStatus });
       }
       upstreamCalls++;
@@ -50,13 +49,10 @@ test('simulated Edge authentication, CORS, validation, profile, history and fail
   const request = (value = tag, type = 'profile', options) => handler(makeRequest({ tag: value, type }, options));
   assert.equal((await handler(new Request(project, { method: 'OPTIONS', headers: { origin } }))).headers.get('Access-Control-Allow-Origin'), origin);
   assert.equal((await request(tag, 'profile', { headers: { ...headers, origin: 'https://other.invalid' } })).status, 403);
-  assert.equal((await request(tag, 'profile', { headers: { ...headers, authorization: '' } })).status, 401);
+  assert.equal((await request(tag, 'profile', { headers: { 'content-type': 'application/json' } })).status, 403);
   assert.equal((await request('#BAD')).status, 400);
   assert.equal((await request(tag, 'clubs')).status, 400);
-  auth = 'forbidden';
-  assert.equal((await request()).status, 403);
   assert.equal(upstreamCalls, 0);
-  auth = 'ok';
   const profiles = await Promise.all([request(), request()]);
   assert.equal(profiles[0].status, 200);
   assert.equal((await profiles[1].json()).name, 'Jugador simulado');
@@ -67,8 +63,8 @@ test('simulated Edge authentication, CORS, validation, profile, history and fail
   auth = 'ok';
   quotaStatus = 500;
   assert.equal((await request()).status, 500);
-  quotaStatus = 401;
-  assert.equal((await request()).status, 401);
+  quotaStatus = 403;
+  assert.equal((await request()).status, 500);
   quotaStatus = 200;
   upstreamStatus = 404;
   assert.equal((await request(second)).status, 404);
@@ -108,20 +104,15 @@ test('simulated reports deduplicate across teams, retain perspective and only co
   assert.equal(bracket.setWinner(event, 0, 0, two.id), true);
 });
 
-test('simulated client session posts only the publishable key and JWT, coalesces requests and recovers after offline', async () => {
+test('simulated public client sends no credentials, coalesces requests and recovers after offline', async () => {
   let profileCalls = 0;
   let offline = false;
-  const stored = new Map();
   const context = {
     Response, AbortSignal, Date, Number, Map, Promise,
-    localStorage: { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) },
     fetch: async (url, options) => {
       assert.ok(url.startsWith('https://idypfbtaplzykcnftosz.supabase.co/'));
-      assert.equal(options.headers.apikey, publicKey);
-      if (url.includes('/auth/v1/token')) return Response.json({ access_token: jwt, refresh_token: 'refresh-only', expires_in: 3600 });
-      assert.equal(options.headers.Authorization, 'Bearer ' + jwt);
+      assert.deepEqual(Object.keys(options.headers), ['Content-Type']);
       assert.equal(options.method, 'POST');
-      if (url.includes('/auth/v1/logout')) return Response.json({});
       assert.deepEqual(JSON.parse(options.body), { tag, type: 'profile' });
       profileCalls++;
       if (offline) throw new TypeError('offline');
@@ -130,18 +121,12 @@ test('simulated client session posts only the publishable key and JWT, coalesces
   };
   vm.runInNewContext(fs.readFileSync('brawl-connection.js', 'utf8'), context);
   const conn = context.BrawlConnection;
-  await assert.rejects(conn.signIn('sb_secret_simulated', 'login@example.invalid', 'test'), /clave pública/);
-  await assert.rejects(conn.request(tag.slice(1), 'profile'), /inicia sesión/);
-  await conn.signIn(publicKey, 'login@example.invalid', 'test');
   offline = true;
-  await assert.rejects(conn.request(tag.slice(1), 'profile'), /Sin conexión/);
+  await assert.rejects(conn.request(tag.slice(1), 'profile'), /No se pudo conectar/);
   offline = false;
   const values = await Promise.all([conn.request(tag.slice(1), 'profile'), conn.request(tag.slice(1), 'profile')]);
   assert.equal(values[0].name, 'Jugador simulado');
   assert.equal(profileCalls, 2);
-  assert.deepEqual([...stored.values()], [publicKey]);
-  await conn.signOut();
-  await assert.rejects(conn.request(tag.slice(1), 'profile'), /inicia sesión/);
 });
 
 test('simulated valid history returns normalized data without error', async () => {
@@ -183,7 +168,6 @@ test('simulated tournament and team forms save validated tags and reject duplica
     document, window: { addEventListener() {} }, setTimeout() {}, clearInterval() {},
     requestAnimationFrame() {},
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
-    BrawlConnection: { signedIn: () => false },
     BrawlStarsData: { ...api, loadPlayer: async tag => ({ name: 'Jugador ' + tag, trophies: 123, icon: { id: 1 } }) },
     TournamentBracket: { ...bracket, render() {} }
   });
