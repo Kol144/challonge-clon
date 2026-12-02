@@ -5,6 +5,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PORT = Number(process.env.PORT || 3000);
+const siteFiles = new Map([
+  ['/', 'index.html'], ['/index.html', 'index.html'], ['/team-import.js', 'team-import.js'],
+  ['/brawl-connection.js', 'brawl-connection.js'], ['/brawl-stars.js', 'brawl-stars.js'],
+  ['/tournament-bracket.js', 'tournament-bracket.js'], ['/tournament-sessions.js', 'tournament-sessions.js'],
+  ['/tournament-simulation.js', 'tournament-simulation.js'], ['/sessions-config.js', 'sessions-config.js'],
+  ['/bracket-app.js', 'bracket-app.js'], ['/tournament-extras.css', 'tournament-extras.css']
+]);
+const textTypes = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'
+};
+const localBrowserKey = process.env.BRACKET_LOCAL_PUBLIC_KEY;
+const localConfig = /^[a-zA-Z0-9._-]+$/.test(localBrowserKey || '') &&
+  (localBrowserKey.startsWith('sb_publishable_') || isAnonymousKey(localBrowserKey))
+  ? JSON.stringify({ url: 'http://127.0.0.1:54321', key: localBrowserKey })
+  : null;
+
+function isAnonymousKey(key) {
+  try {
+    return JSON.parse(Buffer.from(key.split('.')[1], 'base64url')).role === 'anon';
+  } catch {
+    return false;
+  }
+}
+
 function allowedOrigins() {
   return (process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN || 'http://localhost:3000,http://localhost:8000,http://127.0.0.1:8000')
     .split(',').map(origin => origin.trim()).filter(Boolean);
@@ -36,7 +60,9 @@ function send(req, res, status, body) {
 
 function serveFile(req, res, file, contentType, cacheControl) {
   res.writeHead(200, { ...securityHeaders(), 'Content-Type': contentType, 'Cache-Control': cacheControl });
-  fs.createReadStream(path.join(__dirname, file)).pipe(res);
+  const stream = fs.createReadStream(path.join(__dirname, file));
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
 }
 
 async function handleRequest(req, res) {
@@ -45,25 +71,39 @@ async function handleRequest(req, res) {
     return res.end();
   }
   if (req.method === 'GET' && req.url === '/healthz') return send(req, res, 200, { ok: true });
-  if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html' || req.url === '/team-import.js' || req.url === '/brawl-connection.js' || req.url === '/brawl-stars.js' || req.url === '/tournament-bracket.js')) {
-    const file = req.url === '/team-import.js' ? 'team-import.js' : req.url === '/brawl-connection.js' ? 'brawl-connection.js' : req.url === '/brawl-stars.js' ? 'brawl-stars.js' : req.url === '/tournament-bracket.js' ? 'tournament-bracket.js' : 'index.html';
-    const contentType = file.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8';
-    return serveFile(req, res, file, contentType, 'no-cache');
+  if (req.method === 'GET' && req.url === '/sessions-config.js' && localConfig) {
+    res.writeHead(200, {
+      ...securityHeaders(), 'Content-Type': textTypes['.js'], 'Cache-Control': 'no-store'
+    });
+    return res.end('globalThis.BracketSessionsConfig = Object.freeze(' + localConfig + ');');
+  }
+  const file = siteFiles.get(req.url);
+  if (req.method === 'GET' && file) {
+    return serveFile(req, res, file, textTypes[path.extname(file)], 'no-cache');
   }
   if (req.method === 'GET' && req.url?.startsWith('/assets/')) {
     let assetPath;
     try { assetPath = path.resolve(__dirname, `.${decodeURIComponent(new URL(req.url, 'http://localhost').pathname)}`); }
     catch { return send(req, res, 400, { code: 'INVALID_ASSET_PATH', message: 'La ruta del recurso no es válida.' }); }
     const assetRoot = path.resolve(__dirname, 'assets') + path.sep;
-    if (!assetPath.toLowerCase().startsWith(assetRoot.toLowerCase())) return send(req, res, 404, { code: 'NOT_FOUND', message: 'Recurso no encontrado.' });
+    if (!assetPath.startsWith(assetRoot)) return send(req, res, 404, { code: 'NOT_FOUND', message: 'Recurso no encontrado.' });
     const contentTypes = { '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.json': 'application/json; charset=utf-8', '.otf': 'font/otf', '.png': 'image/png' };
-    const contentType = contentTypes[path.extname(assetPath).toLowerCase()];
+    const isVendorScript = ['supabase-2.120.0.js', 'qrcode-2.0.4.js']
+      .some(name => assetPath === path.join(assetRoot, 'vendor', name));
+    const contentType = isVendorScript ? textTypes['.js'] : contentTypes[path.extname(assetPath).toLowerCase()];
     if (!contentType) return send(req, res, 404, { code: 'NOT_FOUND', message: 'Recurso no encontrado.' });
-    return fs.stat(assetPath, (error, stat) => {
-      if (error || !stat.isFile()) return send(req, res, 404, { code: 'NOT_FOUND', message: 'Recurso no encontrado.' });
+    try {
+      const file = await fs.promises.realpath(assetPath);
+      const realRoot = await fs.promises.realpath(assetRoot);
+      if (!file.startsWith(realRoot + path.sep) || !(await fs.promises.stat(file)).isFile()) throw new Error('Invalid asset');
+      const stream = fs.createReadStream(file);
+      stream.on('error', () => res.destroy());
       res.writeHead(200, { ...securityHeaders(), 'Content-Type': contentType, 'Cache-Control': 'public, max-age=3600' });
-      fs.createReadStream(assetPath).pipe(res);
-    });
+      stream.pipe(res);
+    } catch {
+      return send(req, res, 404, { code: 'NOT_FOUND', message: 'Recurso no encontrado.' });
+    }
+    return;
   }
   return send(req, res, 404, { code: 'NOT_FOUND', message: 'Ruta no encontrada.' });
 }

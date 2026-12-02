@@ -1,0 +1,79 @@
+.session-home-actions, .session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.session-home-actions { margin-top: 22px; }
+.session-actions { margin: 12px 0; }
+.session-home-actions .menu-item, .session-actions .menu-item { width: auto; }
+.session-dialog {
+  color: var(--ink);
+  background: var(--card);
+  width: min(96vw, 620px);
+  max-height: 90dvh;
+  overflow: auto;
+  margin: auto;
+  box-sizing: border-box;
+}
+.session-dialog::backdrop { background: #000a; }
+.session-dialog [role="status"]:empty { display: none; }
+.session-dialog label { display: block; margin-top: 14px; }
+.session-dialog [type="submit"] { margin-top: 10px; }
+.session-dialog [data-session-connection] { color: var(--muted); }
+.session-dialog #session-invite { text-transform: uppercase; letter-spacing: .18em; }
+.session-list, .session-member { display: grid; gap: 8px; }
+.session-member {
+  padding: 14px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.session-member select { margin: 0; }
+.session-code { font-size: clamp(24px, 7vw, 40px); letter-spacing: .2em; }
+#session-qr img { display: block; max-width: 100%; width: 220px; height: auto; }
+#simulation-screen .home-content { min-width: 0; }
+#simulation-bracket { margin-top: 18px; }
+#simulation-standings caption { padding: .8rem; text-align: left; }
+.round-series {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 5px 8px;
+  color: var(--ink);
+  background: var(--paper);
+  font-size: .9rem;
+  border-radius: 4px;
+}
+.round-series select { color: var(--ink); background: var(--paper); }
+.match-enter { animation: bracket-enter 260ms ease-out both; }
+.match-scored .match-hint { animation: bracket-score 400ms ease-out both; }
+.match-scored .team-row.winner { animation: bracket-winner 680ms ease-out both; }
+.champion-reveal { animation: bracket-enter 420ms ease-out both; }
+@keyframes bracket-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes bracket-score {
+  from { opacity: .4; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes bracket-winner {
+  from { background-color: #b7dc4580; }
+  to { background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .match-enter, .match-scored .match-hint, .match-scored .team-row.winner, .champion-reveal,
+  .standings-team-detail { animation: none !important; }
+  .match, .team-row { transition: none !important; }
+}
+.group-standings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+.group-standings > * { min-width: 0; }
+.group-standings caption { padding: .8rem; text-align: left; }
