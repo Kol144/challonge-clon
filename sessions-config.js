@@ -1,3 +1,6 @@
-// Leave empty when the site runs on server.js. For GitHub Pages, set the HTTPS URL
-// ending in /api/sessions/ of a Bracket Brawl server that permits this site's origin.
-globalThis.BracketSessionsConfig = Object.freeze({ url: '' });
+// GitHub Pages uses the public Worker. The standalone Node site uses its own API.
+globalThis.BracketSessionsConfig = Object.freeze({
+  url: globalThis.location?.hostname === 'kol144.github.io'
+    ? 'https://challonge-clon.sergiocsanchez999.workers.dev/api/sessions/'
+    : ''
+});

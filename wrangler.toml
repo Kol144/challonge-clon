@@ -1,4 +1,5 @@
-name = "bracket-brawl-sessions"
+name = "challonge-clon"
+workers_dev = true
 main = "cloudflare/session-worker.mjs"
 compatibility_date = "2026-04-15"
 compatibility_flags = ["nodejs_compat"]
