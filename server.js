@@ -45,8 +45,8 @@ async function handleRequest(req, res) {
     return res.end();
   }
   if (req.method === 'GET' && req.url === '/healthz') return send(req, res, 200, { ok: true });
-  if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html' || req.url === '/brawl-connection.js' || req.url === '/brawl-stars.js' || req.url === '/tournament-bracket.js')) {
-    const file = req.url === '/brawl-connection.js' ? 'brawl-connection.js' : req.url === '/brawl-stars.js' ? 'brawl-stars.js' : req.url === '/tournament-bracket.js' ? 'tournament-bracket.js' : 'index.html';
+  if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html' || req.url === '/team-import.js' || req.url === '/brawl-connection.js' || req.url === '/brawl-stars.js' || req.url === '/tournament-bracket.js')) {
+    const file = req.url === '/team-import.js' ? 'team-import.js' : req.url === '/brawl-connection.js' ? 'brawl-connection.js' : req.url === '/brawl-stars.js' ? 'brawl-stars.js' : req.url === '/tournament-bracket.js' ? 'tournament-bracket.js' : 'index.html';
     const contentType = file.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8';
     return serveFile(req, res, file, contentType, 'no-cache');
   }

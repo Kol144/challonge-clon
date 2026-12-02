@@ -661,6 +661,14 @@
       try { return options.cleanTag(tag) === options.cleanTag(player.tag); } catch { return false; }
     }));
     if (battle?.teams?.length >= 2 && hasTeamPlayer(groups[0], two) && hasTeamPlayer(groups[1], one)) groups.reverse();
+    const rosterTeams = [one, two];
+    const customNames = new Map();
+    for (const team of rosterTeams) {
+      (team.playerTags || []).forEach((tag, index) => {
+        if (tag && team.players?.[index]) customNames.set(tag.replace(/^#/, '').toUpperCase(), team.players[index]);
+      });
+    }
+    const displayPlayerName = player => customNames.get(String(player.tag || '').replace(/^#/, '').toUpperCase()) || player.name || 'Jugador';
     const groupNames = [one.name, two.name];
     const configured = !!options.apiConfigured;
     const emptyTitle = options.trackingError ? 'No se pudo consultar la API' : configured ? 'Esperando datos de la API' : 'API sin conectar';
@@ -671,7 +679,7 @@
       ? '<div class="match-api-meta"><span><small>MODO</small><strong>' + escape(displayMode(battle.mode)) + '</strong></span><span><small>MAPA</small><strong>' + escape(battle.map || 'Sin datos') + '</strong></span><span><small>HISTORIAL</small><strong>' + escape(api.formatBattleTime(battle.battleTime)) + '</strong></span></div>'
       : '<div class="match-api-empty"><strong>' + escape(emptyTitle) + '</strong><p>' + escape(emptyMessage) + '</p></div>';
     const players = groups.map((group, groupIndex) => '<section class="match-player-team"><h3>' + escape(groupNames[groupIndex] || (groupIndex === 0 ? one.name : two.name)) + '</h3>' +
-      (group.length ? group.map(player => '<div class="match-player"><span>' + escape(withoutAccents(player.name || 'Jugador')) + (player.isStarPlayer ? '<b class="star-player-badge" title="Jugador estrella">★ ESTELAR</b>' : '') + '</span><small>' + escape(player.tag || '') + '</small><strong>' + escape(withoutAccents(player.brawler || 'Brawler sin datos')) + '</strong></div>').join('') : '<p class="match-no-players">Sin jugadores registrados en la API.</p>') + '</section>').join('');
+      (group.length ? group.map(player => '<div class="match-player"><span>' + escape(displayPlayerName(player)) + (player.isStarPlayer ? '<b class="star-player-badge" title="Jugador estrella">★ ESTELAR</b>' : '') + '</span><small>' + escape(player.tag || '') + '</small><strong>' + escape(withoutAccents(player.brawler || 'Brawler sin datos')) + '</strong></div>').join('') : '<p class="match-no-players">Sin jugadores registrados en la API.</p>') + '</section>').join('');
     const locked = roundLocked(tournament, roundIndex);
     const scoring = normalizeScoring(tournament.scoring);
     const target = seriesTarget(scoring.bestOf);
@@ -749,11 +757,14 @@
           const crown = isWinner ? '<img class="winner-crown" src="./assets/corona-estelar.png" alt="" aria-hidden="true">' : '';
           return '<div class="team-row' + (isWinner ? ' winner' : '') + (loserId === team?.id ? ' eliminated' : '') + '"><span class="team-name">' + (team ? escape(team.name) : 'Por decidir') + crown + '</span>' + (isWinner ? '<small class="winner-label">GANADOR</small>' : '') + '</div>';
         };
+        const teamPlayers = team => team?.players?.length
+          ? '<div class="bracket-team-players">' + team.players.map(name => escape(name)).join(' · ') + '</div>'
+          : '';
         const hint = two
           ? (match.draw ? 'EMPATE' : (Array.isArray(match.scores) && match.scores.some(score => score !== null) ? 'Marcador ' + match.scores.map(score => score ?? '–').join(' – ') : 'Pulsa para elegir el ganador provisional'))
           : '';
         return '<article class="' + cardClass + '" ' + (two ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
-          '<div class="match-kicker">' + escape(label) + '</div>' + teamRow(one) + (two ? teamRow(two) : '<div class="team-row bye-label">PASA DIRECTAMENTE</div>') +
+          '<div class="match-kicker">' + escape(label) + '</div>' + teamRow(one) + teamPlayers(one) + (two ? teamRow(two) + teamPlayers(two) : '<div class="team-row bye-label">PASA DIRECTAMENTE</div>') +
           (two ? '<div class="match-hint">' + escape(hint) + '</div>' : '') + '</article>';
       }).join('');
       const label = nextRoundLabel(tournament, round);
