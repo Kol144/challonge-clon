@@ -153,13 +153,23 @@
   border-radius: .35em;
 }
 .result-match-score small { font-size: .59em; color: var(--muted); line-height: 1; }
+.session-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  margin-top: 18px;
+}
 </style>
 </head>
 <body><div id="background-media-layer" aria-hidden="true"></div>
-<section id="home" class="home"><header class="topline"><div class="brand"><span class="brand-mark">B</span> BRACKET BRAWL</div></header><main class="home-content"><div class="section-head"><div><div class="eyebrow">TU COLECCIÓN</div><h2>Mis torneos</h2></div><span class="count" id="tournament-count">0 torneos</span></div><div class="tournament-grid" id="tournament-list"></div><div class="session-home-actions"><a class="primary new-button" id="new-button" href="#nuevo-torneo"><span class="plus">＋</span> Nuevo torneo</a>
-<button class="primary" type="button" id="join-session">UNIRSE A UNA SESIÓN</button>
-<button class="menu-item" type="button" id="open-sessions">Sesiones privadas</button>
-<button class="menu-item" type="button" id="open-simulation">Modo simulación</button></div></main></section>
+<section id="home" class="home"><header class="topline"><div class="brand"><span class="brand-mark">B</span> BRACKET BRAWL</div></header><main class="home-content"><div class="section-head"><div><div class="eyebrow">TU COLECCIÓN</div><h2>Mis torneos</h2></div><span class="count" id="tournament-count">0 torneos</span></div><div class="tournament-grid" id="tournament-list"></div><a class="primary new-button" id="new-button" href="#nuevo-torneo"><span class="plus">＋</span> Nuevo torneo</a>
+<div class="session-home-actions">
+  <button class="primary" type="button" id="join-session">UNIRSE A UNA SESIÓN</button>
+  <button class="menu-item" type="button" id="open-sessions">Sesiones privadas</button>
+  <button class="menu-item" type="button" id="open-simulation">Modo simulación</button>
+</div></main></section>
 <section id="simulation-screen" class="home hidden"><main class="home-content">
 <button class="back" id="close-simulation" type="button">← Volver a mis torneos</button>
 <h1>Modo simulación</h1>
