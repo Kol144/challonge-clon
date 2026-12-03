@@ -75,11 +75,10 @@ async function localFeatures(browser) {
   await page.locator('#scoring-bestof').selectOption('3');
   await page.getByRole('button', { name: 'Guardar reglas' }).click();
   await page.locator('[data-view=bracket]').click();
-  await page.locator('[data-round-bestof]').first().selectOption('5');
   await page.locator('[data-match-index]').first().click();
   await page.locator('[data-match-bestof]').selectOption('1');
   await page.locator('[data-match-bestof]').selectOption('');
-  assert.equal(await page.locator('[data-score-index="0"]').getAttribute('max'), '3');
+  assert.equal(await page.locator('[data-score-index="0"]').getAttribute('max'), '2');
   await page.locator('[data-match-bestof]').selectOption('7');
   await page.locator('[data-score-index="0"]').fill('4');
   await page.locator('[data-score-index="1"]').fill('1');

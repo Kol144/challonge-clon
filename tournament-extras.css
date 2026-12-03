@@ -77,3 +77,7 @@
 }
 .group-standings > * { min-width: 0; }
 .group-standings caption { padding: .8rem; text-align: left; }
+
+.score-step-controls { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+.score-step-controls button { min-width: 44px; min-height: 44px; border: 1px solid #ffffff55; border-radius: 8px; color: var(--ink); background: #ffffff10; font-size: 20px; cursor: pointer; }
+.score-step-controls button:focus-visible { outline: 2px solid var(--lime); }

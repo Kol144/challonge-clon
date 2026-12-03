@@ -412,7 +412,8 @@
 
   function matchDecided(match, allowDraws) {
     if (!match) return false;
-    if (match.bye) return true;
+    if (match.bye) return !!match.teamIds?.[0] && !match.teamIds?.[1];
+    if (!match.teamIds?.[0] || !match.teamIds?.[1]) return false;
     return !!match.winnerId || (allowDraws && match.draw === true);
   }
 
@@ -779,6 +780,24 @@
     root.innerHTML = '<div class="match-detail-versus"><span>' + escape(one.name) + '</span><b>VS</b><span>' + escape(two.name) + '</span></div>' + winnerChoice + scoreEditor + review + confirmed + (api ? meta : '') +
       (api ? '<div class="match-api-source">' + (battle ? 'Posible partida del cruce · pendiente de revisión' : 'Selecciones y jugador estrella pendientes de los datos de la partida') + '</div>' : '') +
       '<div class="match-player-grid">' + players + '</div>';
+    if (!locked) {
+      root.querySelectorAll('[data-score-index]').forEach(input => {
+        const controls = document.createElement('span');
+        controls.className = 'score-step-controls';
+        for (const [step, label] of [[-1, 'Disminuir'], [1, 'Aumentar']]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = step > 0 ? '+' : '−';
+          button.setAttribute('aria-label', label + ' marcador de ' + (input.dataset.scoreIndex === '0' ? one.name : two.name));
+          button.addEventListener('click', () => {
+            const current = input.value === '' ? 0 : Number(input.value);
+            input.value = String(Math.max(0, Math.min(target, current + step)));
+          });
+          controls.append(button);
+        }
+        input.insertAdjacentElement('afterend', controls);
+      });
+    }
     root.querySelector('[data-match-bestof]')?.addEventListener('change', event => options.onBestOfSaved(event.target.value));
     root.querySelector('[data-start-api-match]')?.addEventListener('click', () =>
       options.onApiStart?.(root.querySelector('[data-api-mode]').value, root.querySelector('[data-api-map]').value));
@@ -829,21 +848,18 @@
         const animations = options.animation || {};
         const fresh = roundIndex >= (animations.newFrom ?? Infinity);
         const scored = animations.matchIds?.has(match.id);
-        const cardClass = 'match' + (fresh ? ' match-enter' : '') + (scored ? ' match-scored' : '') + (round.isFinal ? ' final-card' : '') + (match.isBronze ? ' bronze-card' : '') + (!two ? ' bye-match' : '') + (match.draw ? ' draw-match' : '');
+        const cardClass = 'match' + (fresh ? ' match-enter' : '') + (scored ? ' match-scored' : '') + (round.isFinal ? ' final-card' : '') + (match.isBronze ? ' bronze-card' : '') + (!two && match.bye ? ' bye-match' : '') + (match.draw ? ' draw-match' : '');
         const teamRow = team => {
           const isWinner = match.winnerId === team?.id;
           const crown = isWinner ? '<img class="winner-crown" src="./assets/corona-estelar.png" alt="" aria-hidden="true">' : '';
           return '<div class="team-row' + (isWinner ? ' winner' : '') + (loserId === team?.id ? ' eliminated' : '') + '"><span class="team-name">' + (team ? escape(team.name) : 'Por decidir') + crown + '</span>' + (isWinner ? '<small class="winner-label">GANADOR</small>' : '') + '</div>';
         };
-        const teamPlayers = team => team?.players?.length
-          ? '<div class="bracket-team-players">' + team.players.map(name => escape(name)).join(' · ') + '</div>'
-          : '';
         const score = match.scores?.some(Number.isFinite) ? match.scores.join(' – ') : '';
         const hint = [match.draw ? 'EMPATE' : '', score ? 'Marcador ' + score : ''].filter(Boolean).join(' · ');
         const bo = 'BO' + effectiveBestOf(tournament, round, match);
         const assigned = options.assigned?.includes(match.id);
         return '<article class="' + cardClass + '" ' + (two ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
-          '<div class="match-kicker">' + escape(label) + (two ? ' · ' + bo : '') + '</div>' + teamRow(one) + teamPlayers(one) + (two ? teamRow(two) + teamPlayers(two) : '<div class="team-row bye-label">PASA DIRECTAMENTE</div>') +
+          '<div class="match-kicker">' + escape(label) + (two ? ' · ' + bo : '') + '</div>' + teamRow(one) + (two ? teamRow(two) : match.bye ? '<div class="team-row bye-label">PASA DIRECTAMENTE</div>' : '<div class="team-row">Por decidir</div>') +
           (two && (hint || assigned) ? '<div class="match-hint">' + escape([assigned ? 'Asignado a ti' : '', hint].filter(Boolean).join(' · ')) + '</div>' : '') + '</article>';
       }).join('');
       const label = nextRoundLabel(tournament, round);
@@ -851,11 +867,7 @@
         ? (format === 'swiss' ? 'GENERAR ' + label : format === 'double' ? 'GENERAR ' + label : format === 'groups' && label === 'PLAYOFFS' ? 'CERRAR GRUPOS Y GENERAR PLAYOFFS' : 'MEZCLAR EQUIPOS Y PASAR A ' + label)
         : null;
       const advanceButton = advanceText ? '<button type="button" class="advance-round" data-advance-round="' + roundIndex + '">' + escape(advanceText) + '</button>' : '';
-      const series = options.onRoundBestOf && !roundLocked(tournament, roundIndex)
-        ? '<label class="round-series">Serie de la ronda <select data-round-bestof="' + roundIndex + '">' +
-          bestOfOptions(round.bestOf, 'Heredar (BO' + normalizeBestOf(tournament.scoring?.bestOf) + ')') + '</select></label>'
-        : round.bestOf ? '<span class="round-series">BO' + round.bestOf + '</span>' : '';
-      return '<section class="round"><h3>' + escape(round.name) + '</h3>' + series + cards + advanceButton + '</section>';
+      return '<section class="round"><h3>' + escape(round.name) + '</h3>' + cards + advanceButton + '</section>';
     }).join('');
     area.innerHTML = '<div class="bracket-grid" style="grid-template-columns:repeat(' + rounds.length + ',minmax(250px,1fr))">' + columns + '</div>' +
       (champion ? '<div class="champion' + (options.animation?.champion ? ' champion-reveal' : '') + '"><span class="eyebrow">CAMPEÓN</span><strong>' + escape(champion.name) + '</strong></div>' : '');

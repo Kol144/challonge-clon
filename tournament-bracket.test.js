@@ -267,3 +267,10 @@ test('corrige un marcador de una ronda usada para sembrar si conserva el ganador
   assert.equal(Bracket.setScore(t, 0, 0, 0, 3), false);
   assert.deepEqual(t.rounds[0].matches[0].scores, [3, 2]);
 });
+
+test('un participante pendiente no es un BYE ni un resultado válido', () => {
+  const match = { teamIds: ['a', null], bye: false, winnerId: 'a', scores: [null, null] };
+  assert.equal(Bracket.matchDecided(match, true), false);
+  assert.equal(Bracket.matchDecided({ ...match, bye: true }, true), true);
+  assert.equal(Bracket.matchDecided({ ...match, teamIds: [null, null], bye: true }, true), false);
+});
