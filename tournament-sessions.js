@@ -194,18 +194,18 @@
       open('join', 'Entrar como árbitro');
       content.innerHTML = `
         <form id="session-join-form">
-          <label class="field-label" for="session-referee-name">Nombre</label>
-          <input class="name-input" id="session-referee-name" required maxlength="48" autocomplete="off">
-          <label class="field-label" for="session-invite">Contraseña del torneo</label>
+          <label class="field-label" for="session-invite">PIN del torneo</label>
           <input class="name-input" id="session-invite" type="password" required pattern="[A-Za-z0-9]{6}"
             maxlength="6" autocomplete="off" aria-describedby="session-invite-hint">
-          <small id="session-invite-hint">Seis caracteres. Puedes usar mayúsculas o minúsculas.</small>
+          <small id="session-invite-hint">Introduce el PIN de seis dígitos o un código anterior.</small>
+          <label class="field-label" for="session-referee-name">Nombre (opcional)</label>
+          <input class="name-input" id="session-referee-name" maxlength="48" autocomplete="off">
           <div class="session-actions"><button type="submit" class="primary">Unirse al torneo</button>
           <button type="button" class="menu-item" data-close-session>Cancelar</button></div>
         </form>`;
       const code = content.querySelector('#session-invite');
       code.value = prefill;
-      content.querySelector('#session-referee-name').focus();
+      code.focus();
     }
 
     function library() {
@@ -317,12 +317,12 @@
       if (busy || event.target.id !== 'session-join-form') return;
       const code = content.querySelector('#session-invite').value.trim();
       const name = content.querySelector('#session-referee-name').value.trim();
-      if (!name || name.length > 48) {
-        message('Introduce un nombre de hasta 48 caracteres.');
+      if (name.length > 48) {
+        message('El nombre admite hasta 48 caracteres.');
         return;
       }
       if (!VALID_CODE.test(code)) {
-        message('Introduce la contraseña de seis caracteres (letras y números).');
+        message('Introduce el PIN del torneo.');
         return;
       }
       const cycle = dialogCycle;

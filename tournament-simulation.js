@@ -3,6 +3,22 @@
   const engine = typeof module === 'object' ? require('./tournament-bracket') : root.TournamentBracket;
   const STORAGE = 'bracket-brawl-simulation-v1';
 
+  function copy(tournament) {
+    const isolated = structuredClone(tournament);
+    isolated.trackingEnabled = false;
+    isolated.apiBattles = [];
+    isolated.teams.forEach(team => {
+      team.playerTags = [];
+      team.playerApiNames = [];
+    });
+    isolated.rounds.forEach(round => round.matches.forEach(match => {
+      delete match.apiStartedAt;
+      delete match.apiRosters;
+      delete match.apiGames;
+    }));
+    return isolated;
+  }
+
   function create(count, format, bestOf) {
     if (!Number.isInteger(count) || count < 2 || count > 32) throw new RangeError('Elige entre 2 y 32 equipos.');
     const tournament = {
@@ -21,7 +37,7 @@
   function nextMatch(tournament) {
     for (const [roundIndex, round] of tournament.rounds.entries()) {
       if (engine.roundLocked(tournament, roundIndex)) continue;
-      const matchIndex = round.matches.findIndex(match => !engine.matchDecided(match, true));
+      const matchIndex = round.matches.findIndex(match => match.teamIds[1] && !engine.matchDecided(match, true));
       if (matchIndex >= 0) return { roundIndex, matchIndex };
     }
     return null;
@@ -30,7 +46,7 @@
   function playMatch(tournament, roundIndex, matchIndex, random = Math.random) {
     const round = tournament.rounds[roundIndex];
     const match = round?.matches[matchIndex];
-    if (!match || engine.matchDecided(match, true)) return false;
+    if (!match?.teamIds[1] || engine.matchDecided(match, true)) return false;
     const target = engine.seriesTarget(engine.effectiveBestOf(tournament, round, match));
     const loser = Math.floor(random() * target);
     let scores = [target, loser];
@@ -69,7 +85,7 @@
     throw new Error('La simulación no pudo completar el calendario.');
   }
 
-  const simulation = { STORAGE, create, nextMatch, playMatch, play };
+  const simulation = { STORAGE, copy, create, nextMatch, playMatch, play };
   if (typeof module === 'object') module.exports = simulation;
   else root.TournamentSimulation = simulation;
 })(globalThis);

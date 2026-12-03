@@ -10,8 +10,6 @@ const MAX_REFEREES = 32;
 const ROOM_ID = /^[a-f0-9]{32}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
 const CODE = /^[A-Za-z0-9]{6}$/;
-const LEGACY_CODE = /^\d{6}$/;
-const CODE_SYMBOLS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 class SessionError extends Error {
   constructor(status, message) {
@@ -114,14 +112,14 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
   function issueCode() {
     let code;
     do {
-      code = Array.from({ length: 6 }, () => CODE_SYMBOLS[randomInt(CODE_SYMBOLS.length)]).join('');
-    } while (!/[A-Z]/.test(code) || !/[0-9]/.test(code) || rooms.hasCode(code));
+      code = String(randomInt(1000000)).padStart(6, '0');
+    } while (rooms.hasCode(code));
     return code;
   }
 
-  function upgradeCode(room) {
-    if (room.finished || !LEGACY_CODE.test(room.code)) return room;
-    return store({ ...room, code: issueCode(), codeExpiresAt: 0 });
+  function keepCode(room) {
+    if (room.finished || !room.codeExpiresAt) return room;
+    return store({ ...room, codeExpiresAt: 0 });
   }
 
   function view(room, actor, knownRevision) {
@@ -149,11 +147,12 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     const existing = rooms.get(body.room);
     if (existing) {
       requireCondition(existing.owner === credential, 403, 'No tienes acceso a esta sesión.');
-      return view(upgradeCode(existing));
+      return view(keepCode(existing));
     }
     limitCreate(address, now(), 60 * 60 * 1000, 12, 100);
     requireCondition(rooms.count() < MAX_ROOMS, 503, 'El servidor alcanzó el límite de sesiones.');
     validateSnapshot(body.snapshot);
+    bracket.restoreResults(body.snapshot);
     const room = store({
       id: body.room, owner: credential, state: body.snapshot, revision: 0,
       referees: [], locked: false, finished: false, code: issueCode()
@@ -165,8 +164,8 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     limitJoin(address, now(), 10 * 60 * 1000, 20, 120);
     const entered = typeof body.code === 'string' ? body.code.trim() : '';
     const name = typeof body.name === 'string' ? body.name.trim() : '';
-    requireCondition(name.length > 0 && name.length <= 48, 400, 'Introduce un nombre de hasta 48 caracteres.');
-    requireCondition(CODE.test(entered), 400, 'Introduce la contraseña de seis caracteres (letras y números).');
+    requireCondition(name.length <= 48, 400, 'El nombre admite hasta 48 caracteres.');
+    requireCondition(CODE.test(entered), 400, 'Introduce el PIN del torneo.');
     const code = entered.toUpperCase();
     const room = rooms.findByCode(code, now());
     requireCondition(room, 404, 'La contraseña no está disponible. Pide una válida al organizador.');
@@ -175,13 +174,13 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     requireCondition(room.owner !== credential, 403, 'Este acceso corresponde al organizador.');
     const existing = room.referees.find(referee => referee.credential === credential);
     if (existing) {
-      if (existing.name === name) return view(room, existing);
+      if (!name || existing.name === name) return view(room, existing);
       const referee = { ...existing, name };
       return view(store({ ...room, referees: room.referees.map(member => member === existing ? referee : member) }), referee);
     }
     requireCondition(room.referees.length < MAX_REFEREES, 409, 'El código no está disponible. Contacta con el organizador.');
     const number = room.nextRefereeNumber ?? 1;
-    const referee = { id: randomUUID(), credential, name, number, assignments: [] };
+    const referee = { id: randomUUID(), credential, name: name || 'Árbitro ' + number, number, assignments: [] };
     const updated = store({ ...room, nextRefereeNumber: number + 1, referees: [...room.referees, referee] });
     return view(updated, referee);
   }
@@ -227,6 +226,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
   function result(room, actor, body) {
     requireCondition(actor?.assignments.includes(body.matchId), 403, 'No tienes permiso para este enfrentamiento.');
     const state = structuredClone(room.state);
+    bracket.restoreResults(state);
     const roundIndex = state.rounds.findIndex(round => round.matches.some(match => match.id === body.matchId));
     const matchIndex = state.rounds[roundIndex]?.matches.findIndex(match => match.id === body.matchId);
     const match = state.rounds[roundIndex]?.matches[matchIndex];
@@ -237,6 +237,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
       ok = bracket.recordApiBattle(state, roundIndex, matchIndex, body.battleKey, brawl);
     } else if (Number.isInteger(body.first) && Number.isInteger(body.second)) {
       ok = bracket.setScore(state, roundIndex, matchIndex, body.first, body.second);
+      ok = ok && bracket.matchDecided(match, bracket.allowsDraw(state, state.rounds[roundIndex]));
     }
     requireCondition(ok, 400, 'La partida o el marcador no son válidos.');
     return view(store({ ...room, state, revision: room.revision + 1 }), actor);
@@ -255,7 +256,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     const owner = room?.owner === credential;
     const actor = room?.referees.find(referee => referee.credential === credential);
     requireCondition(owner || actor, 403, 'Ya no tienes acceso a esta sesión.');
-    if (action === 'read') return view(owner ? upgradeCode(room) : room, owner ? null : actor, body.knownRevision);
+    if (action === 'read') return view(owner ? keepCode(room) : room, owner ? null : actor, body.knownRevision);
     requireCondition(!room.finished, 409, 'La sesión ya ha finalizado.');
     if (action === 'manage') {
       requireCondition(owner, 403, 'Esta acción está reservada al organizador.');
@@ -267,7 +268,13 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     requireCondition(owner, 403, 'Esta acción está reservada al organizador.');
     validateSnapshot(body.snapshot);
     requireCondition(body.snapshot.id === room.state.id, 400, 'No se puede cambiar el torneo de esta sesión.');
-    const saved = store({ ...room, state: body.snapshot, revision: room.revision + 1 });
+    const state = body.snapshot;
+    bracket.restoreResults(state);
+    const matches = new Set(state.rounds.flatMap(round => round.matches.map(match => match.id)));
+    const referees = room.referees.map(referee => ({
+      ...referee, assignments: referee.assignments.filter(id => matches.has(id))
+    }));
+    const saved = store({ ...room, state, referees, revision: room.revision + 1 });
     return view(saved);
   }
 

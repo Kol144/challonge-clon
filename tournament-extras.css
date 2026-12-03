@@ -85,10 +85,14 @@
 .export-actions summary { cursor: pointer; list-style: none; }
 .export-actions details[open] { background: var(--card); padding: 8px; border: 1px solid var(--line); border-radius: 8px; z-index: 3; }
 .export-actions details button { display: block; min-width: 190px; text-align: left; }
-.bracket-grid { position: relative; }
+.bracket-grid { position: relative; width: max-content; }
+.bracket-grid.bracket-grid-detours { padding-bottom: 65px; }
 .bracket-grid > .round { z-index: 1; }
 .bracket-lines { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .bracket-lines path { fill: none; stroke: #171715; stroke-width: 4; }
+.bracket-lines .bracket-line-loser { stroke-dasharray: 6 4; }
 .round:not(:last-child) .match[role=button]:after { display: none; }
+.team-name { min-width: 0; overflow-wrap: anywhere; }
+.team-score { flex: 0 0 auto; font-size: 1.15em; font-variant-numeric: tabular-nums; }
 .zoom-controls { display: flex; gap: 4px; }
 .zoom-controls button { width: auto; min-width: 44px; }

@@ -125,7 +125,7 @@ test('el empate reparte los puntos de empate en una liga', () => {
   assert.equal(tournament.teams[1].points, 1);
   assert.equal(tournament.teams[0].draws, 1);
   assert.equal(tournament.teams[0].wins, 0);
-  assert.ok(Bracket.championOf(tournament));
+  assert.equal(Bracket.championOf(tournament), null);
 });
 
 test('la eliminación directa rechaza empates y series fuera de rango', () => {
@@ -275,20 +275,55 @@ test('un participante pendiente no es un BYE ni un resultado válido', () => {
   assert.equal(Bracket.matchDecided({ ...match, teamIds: [null, null], bye: true }, true), false);
 });
 
-test('corregir un resultado elimina las rondas dependientes y conserva el historial', () => {
+test('corregir un resultado recalcula la final y el bronce y conserva el historial', () => {
   const t = makeTournament(4);
   Bracket.prepareRounds(t);
   decideRound(t, 0);
   assert.ok(Bracket.advanceRound(t, 0));
+  decideRound(t, 1);
+  decideRound(t, 2);
   const previous = t.rounds[0].matches[0];
   const winner = previous.teamIds.find(id => id !== previous.winnerId);
   assert.ok(Bracket.correctResult(t, 0, 0, 'winner', winner));
-  assert.equal(t.rounds.length, 1);
+  assert.equal(t.rounds.length, 3);
+  assert.ok(t.rounds[1].matches[0].teamIds.includes(winner));
+  assert.ok(t.rounds[2].matches[0].teamIds.includes(previous.winnerId));
+  assert.equal(Bracket.championOf(t), null);
   assert.equal(t.rounds[0].matches[0].winnerId, winner);
   assert.equal(t.rounds[0].matches[0].resultHistory.length, 1);
   assert.ok(Bracket.correctResult(t, 0, 0, 'clear'));
+  assert.equal(t.rounds.length, 1);
   assert.equal(t.rounds[0].matches[0].winnerId, null);
   assert.equal(t.rounds[0].matches[0].resultHistory.length, 2);
+});
+
+test('corregir el marcador con el mismo ganador conserva los cruces y resultados posteriores', () => {
+  const t = makeTournament(4);
+  t.scoring = { bestOf: 3 };
+  Bracket.prepareRounds(t);
+  decideRound(t, 0);
+  Bracket.advanceRound(t, 0);
+  decideRound(t, 1);
+  const later = structuredClone(t.rounds.slice(1));
+  assert.ok(Bracket.correctResult(t, 0, 0, 'score', [2, 1]));
+  assert.deepEqual(t.rounds.slice(1), later);
+  assert.deepEqual(t.rounds[0].matches[0].resultHistory[0].scores, [2, 0]);
+});
+
+test('al cargar se limpian resultados fantasma y sus fases, pero se conserva el BYE legítimo', () => {
+  const t = makeTournament(3);
+  Bracket.prepareRounds(t);
+  decideRound(t, 0);
+  Bracket.advanceRound(t, 0);
+  const [bye, match] = t.rounds[0].matches;
+  match.scores = [null, null];
+  Bracket.restoreResults(t);
+  assert.equal(t.rounds.length, 1);
+  assert.equal(Bracket.matchStatus(t, t.rounds[0], match), 'Pendiente');
+  assert.equal(Bracket.matchStatus(t, t.rounds[0], bye), 'Pase directo');
+  assert.equal(bye.winnerId, bye.teamIds[0]);
+  assert.equal(t.teams.reduce((sum, team) => sum + team.points, 0), 0);
+  assert.equal(Bracket.advanceRound(t, 0), null);
 });
 
 test('una corrección inválida no descarta rondas posteriores', () => {

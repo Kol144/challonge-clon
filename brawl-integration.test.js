@@ -145,7 +145,7 @@ test('simulated tournament and team forms save validated tags and reject duplica
     if (!elements.has(selector)) {
       const classes = new Set();
       elements.set(selector, {
-        id: selector.slice(1), value: '', dataset: {}, addEventListener() {}, append() {},
+        id: selector.slice(1), value: '', dataset: {}, style: {}, addEventListener() {}, append() {},
         querySelector: element, querySelectorAll: () => [], prepend() {},
         classList: {
           add: name => classes.add(name), remove: name => classes.delete(name),

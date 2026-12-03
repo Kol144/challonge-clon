@@ -1,107 +1,207 @@
 (function (root) {
   'use strict';
+  const engine = typeof module === 'object' ? require('./tournament-bracket') : root.TournamentBracket;
+
   function xml(value) {
     return String(value ?? '').replace(/[&<>"']/g, character =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]);
   }
+
   function csvRow(values) {
     return values.map(value => {
       let text = String(value ?? '');
-      if (/^[\s]*[=+@\-\t\r]/.test(text)) text = "'" + text;
+      if (typeof value === 'string' && /^(?:[\t\r\n]|\s*[=+@-])/.test(text)) text = "'" + text;
       return '"' + text.replace(/"/g, '""') + '"';
     }).join(',');
   }
+
+  function svgDocument(width, height, title, content) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><title>${xml(title)}</title><rect width="100%" height="100%" fill="#111110"/><g font-family="Arial,sans-serif">${content}</g></svg>`;
+  }
+
+  function nameWidth(names) {
+    return Math.max(275, ...names.map(name => [...name].length * 18 + 34));
+  }
+
   function bracketSvg(tournament) {
     const rounds = tournament.rounds || [];
-    const width = Math.max(360, rounds.length * 320 + 80);
-    const height = Math.max(240, ...rounds.map(round => round.matches.length * 138 + 130));
     const teams = new Map(tournament.teams.map(team => [team.id, team.name]));
-    const lines = [], cards = [];
-    const positions = rounds.map((round, roundIndex) => round.matches.map((match, index) => {
-      const x = 40 + roundIndex * 320;
-      const y = 95 + (height - 150) * (index + 0.5) / Math.max(round.matches.length, 1) - 48;
-      return { x, y, match };
-    }));
-    positions.forEach((column, index) => column.forEach(({ x, y, match }) => {
-      const next = positions[index + 1] || [];
-      const target = next.find(item => match.winnerId && item.match.teamIds.includes(match.winnerId));
-      if (target) {
-        const endX = target.x, endY = target.y + 48, mid = x + 290;
-        lines.push(`<path d="M${x + 270} ${y + 48} H${mid} V${endY} H${endX}" fill="none" stroke="#a8bd45" stroke-width="2"/>`);
+    const cardWidth = nameWidth([...teams.values()]) + 45;
+    const columnWidth = cardWidth + 54;
+    const width = Math.max(540, 80 + [...tournament.name].length * 25, 80 + rounds.length * columnWidth - 54);
+    const height = Math.max(260, ...rounds.map(round => round.matches.length * 140 + 180));
+    const positions = new Map();
+    const headings = [], cards = [];
+    for (const [roundIndex, round] of rounds.entries()) {
+      const x = 40 + roundIndex * columnWidth;
+      headings.push(`<text x="${x}" y="83" fill="#d7ff3f" font-size="18" font-weight="bold">${xml(round.name)}</text>`);
+      for (const [index, match] of round.matches.entries()) {
+        const y = 110 + (height - 180) * (index + 0.5) / round.matches.length - 58;
+        positions.set(match.id, { x, y });
+        const rows = match.teamIds.map((id, side) => {
+          const name = teams.get(id) || (side === 1 && match.bye ? 'Pasa directamente' : 'Por decidir');
+          const color = id && id === match.winnerId ? '#d7ff3f' : '#f4f0e8';
+          const baseline = y + 51 + side * 40;
+          return `<text x="${x + 14}" y="${baseline}" fill="${color}" font-size="17">${xml(name)}</text><text x="${x + cardWidth - 15}" y="${baseline}" fill="${color}" text-anchor="end" font-size="18">${xml(match.scores?.[side])}</text>`;
+        });
+        const status = match.draw ? 'Empate' : engine.matchStatus(tournament, round, match);
+        const series = match.bye ? '' : ' · BO' + engine.effectiveBestOf(tournament, round, match);
+        cards.push(`<rect x="${x}" y="${y}" width="${cardWidth}" height="116" rx="8" fill="#22221f" stroke="#65685a"/><text x="${x + 14}" y="${y + 22}" fill="#bcbcaf" font-size="13">${xml(status + series)}</text><path d="M${x} ${y + 66} h${cardWidth}" stroke="#41433a"/>${rows.join('')}`);
       }
-      const scores = match.scores || [];
-      const row = (teamId, number) => {
-        const name = teams.get(teamId) || (number === 1 && match.bye ? 'Pasa directamente' : 'Por decidir');
-        const color = match.winnerId && teamId === match.winnerId ? '#d7ff3f' : '#f4f0e8';
-        return `<text x="${x+12}" y="${y+31+number*38}" fill="${color}" font-size="16">${xml(name)}</text><text x="${x+250}" y="${y+31+number*38}" fill="${color}" text-anchor="end" font-size="18">${xml(scores[number] ?? '')}</text>`;
-      };
-      cards.push(`<rect x="${x}" y="${y}" width="270" height="96" rx="8" fill="#22221f" stroke="#65685a"/><path d="M${x} ${y+48} h270" stroke="#41433a"/>${row(match.teamIds[0],0)}${row(match.teamIds[1],1)}`);
-    }));
-    const headings = rounds.map((round, index) => `<text x="${40+index*320}" y="66" fill="#d7ff3f" font-size="18" font-weight="bold">${xml(round.name)}</text>`).join('');
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#111110"/><g font-family="Arial,sans-serif"><text x="40" y="30" fill="#fff" font-size="20" font-weight="bold">${xml(tournament.name)}</text>${headings}${lines.join('')}${cards.join('')}</g></svg>`;
+    }
+    let lane = 0;
+    const lines = engine.connections(tournament).map(edge => {
+      const a = positions.get(edge.from), b = positions.get(edge.to);
+      const detour = edge.span > 1 ? height - 19 - (lane++ % 8) * 5 : undefined;
+      const path = engine.connectionPath(a.x + cardWidth, a.y + 58, b.x, b.y + 58, detour);
+      return `<path class="connection" d="${path}" fill="none" stroke="#a8bd45" stroke-width="2"${edge.passed ? '' : ' stroke-dasharray="6 4"'}/>`;
+    });
+    return svgDocument(width, height, tournament.name,
+      `<text x="40" y="46" fill="#fff" font-size="25" font-weight="bold">${xml(tournament.name)}</text>${headings.join('')}${lines.join('')}${cards.join('')}`);
   }
+
   function standings(tournament) {
-    const stats = new Map(tournament.teams.map(team => [team.id, { ...team, played: 0, gamesFor: 0, gamesAgainst: 0 }]));
-    for (const round of tournament.rounds || []) for (const match of round.matches || []) {
-      if (match.bye || (!match.winnerId && !match.draw)) continue;
-      const first = stats.get(match.teamIds[0]), second = stats.get(match.teamIds[1]);
-      if (!first || !second) continue;
+    const format = engine.normalizeFormat(tournament.format);
+    const champion = engine.championOf(tournament);
+    const stats = new Map(engine.rankTeams(tournament).map(team => [team.id, {
+      ...team, played: 0, gamesFor: 0, gamesAgainst: 0, won: 0, lost: 0, tied: 0,
+      stage: 0, lastLoss: -1, place: 0, status: 'Pendiente'
+    }]));
+    const rounds = tournament.rounds || [];
+    const playoffs = format === 'groups' && rounds.some(round => round.phase === 'playoffs');
+    const elimination = format === 'knockout' || format === 'double' || playoffs;
+    const finished = rounds.length && (format !== 'swiss' || rounds.length >= engine.swissRoundLimit(tournament)) &&
+      rounds.every(round => round.matches.every(match => engine.matchDecided(match, engine.allowsDraw(tournament, round))));
+    const bronze = rounds.find(round => round.isBronze);
+    const bronzeWinner = bronze?.matches[0]?.winnerId;
+    for (const [index, round] of rounds.entries()) for (const match of round.matches) {
+      const [first, second] = match.teamIds.map(id => stats.get(id));
+      if (!round.isBronze && (format !== 'groups' || round.phase === 'playoffs')) {
+        for (const team of [first, second].filter(Boolean)) team.stage = index + 1;
+      }
+      if (!first || !second || !engine.matchDecided(match, engine.allowsDraw(tournament, round))) continue;
       first.played++; second.played++;
       const [a, b] = match.scores || [];
       if (Number.isInteger(a) && Number.isInteger(b)) {
         first.gamesFor += a; first.gamesAgainst += b;
         second.gamesFor += b; second.gamesAgainst += a;
       }
+      if (match.draw) {
+        first.tied++; second.tied++;
+        continue;
+      }
+      const winner = match.winnerId === first.id ? first : second;
+      const loser = winner === first ? second : first;
+      winner.won++; loser.lost++;
+      if (round.isBronze) {
+        winner.place = 3;
+        loser.place = 4;
+      } else {
+        loser.lastLoss = index + 1;
+        if (round.isFinal && winner.id === champion?.id) loser.place = 2;
+      }
     }
-    const rows = root.TournamentBracket.rankTeams(tournament).map(team => stats.get(team.id));
+    for (const team of stats.values()) {
+      if (team.id === champion?.id) {
+        team.place = 1;
+        team.status = 'Campeón';
+      } else if (team.place === 2) team.status = 'Subcampeón';
+      else if (team.place === 3 && team.id === bronzeWinner) team.status = 'Tercer puesto';
+      else if (playoffs && !team.stage) team.status = 'No clasificado';
+      else if (elimination && (format === 'double' ? team.lost >= 2 : team.stage > 0 && team.lastLoss === team.stage)) {
+        team.status = bronze?.matches.some(match => match.teamIds.includes(team.id) && !match.winnerId)
+          ? 'Disputa el bronce' : 'Eliminado';
+      } else if (!elimination && finished) team.status = 'Finalizado';
+      else if (team.played || team.stage) team.status = 'En competición';
+    }
+    function compare(a, b) {
+      if (elimination) {
+        const place = (a.place || Infinity) - (b.place || Infinity);
+        const stage = b.stage - a.stage;
+        if (place || stage) return place || stage;
+        if (a.stage && a.status === 'Eliminado' && b.status === 'Eliminado') return 0;
+      }
+      return engine.compareRecords(a, b);
+    }
+    const rows = [...stats.values()].sort((a, b) => compare(a, b) || a.name.localeCompare(b.name, 'es'));
     let previous;
     return rows.map((team, index) => {
-      const key = [team.points || 0, team.wins || 0, team.draws || 0, team.losses || 0].join(':');
-      const position = previous?.key === key ? previous.position : index + 1;
-      previous = { key, position };
-      return { ...team, position };
+      team.position = previous && compare(previous, team) === 0 ? previous.position : index + 1;
+      previous = team;
+      return team;
     });
   }
+
   function resultsCsv(tournament) {
     const teams = new Map(tournament.teams.map(team => [team.id, team.name]));
-    const rows = [['Ronda', 'Equipo 1', 'Equipo 2', 'Marcador 1', 'Marcador 2', 'Ganador']];
+    const rows = [['Ronda', 'Equipo 1', 'Equipo 2', 'Serie', 'Marcador 1', 'Marcador 2', 'Ganador', 'Estado']];
     for (const round of tournament.rounds || []) for (const match of round.matches || []) {
       rows.push([round.name, teams.get(match.teamIds[0]), teams.get(match.teamIds[1]),
-        match.scores?.[0], match.scores?.[1], teams.get(match.winnerId)]);
+        'BO' + engine.effectiveBestOf(tournament, round, match), match.scores?.[0], match.scores?.[1],
+        teams.get(match.winnerId), match.draw ? 'Empate' : engine.matchStatus(tournament, round, match)]);
     }
     return '\ufeff' + rows.map(csvRow).join('\r\n');
   }
-  function standingsCsv(tournament) {
-    const rows = [['Posición', 'Equipo', 'Disputados', 'Victorias', 'Derrotas', 'Partidas ganadas', 'Partidas perdidas', 'Diferencia', 'Puntos']];
-    for (const team of standings(tournament)) rows.push([team.position, team.name, team.played, team.wins || 0,
-      team.losses || 0, team.gamesFor, team.gamesAgainst, team.gamesFor - team.gamesAgainst, team.points || 0]);
-    return '\ufeff' + rows.map(csvRow).join('\r\n');
+
+  const standingsColumns = ['Posición', 'Equipo', 'Disputados', 'Victorias', 'Empates', 'Derrotas',
+    'Partidas ganadas', 'Partidas perdidas', 'Diferencia', 'Puntos', 'Estado'];
+
+  function standingsValues(team) {
+    return [team.position, team.name, team.played, team.won, team.tied, team.lost,
+      team.gamesFor, team.gamesAgainst, team.gamesFor - team.gamesAgainst, team.points || 0, team.status];
   }
+
+  function standingsCsv(tournament) {
+    return '\ufeff' + [standingsColumns, ...standings(tournament).map(standingsValues)].map(csvRow).join('\r\n');
+  }
+
   function download(name, data, type) {
-    const blob = new Blob([data], { type });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([data], { type }));
     const link = document.createElement('a');
-    link.href = url; link.download = name; link.click();
+    link.href = url;
+    link.download = name;
+    link.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
-  function png(name, svg) {
+
+  async function png(name, svg) {
     const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    const image = new Image();
-    image.onload = () => {
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const scale = Math.min(2, 32767 / image.width, 32767 / image.height,
+        Math.sqrt(90000000 / (image.width * image.height)));
       const canvas = document.createElement('canvas');
-      canvas.width = image.width * 2; canvas.height = image.height * 2;
-      if (canvas.width * canvas.height > 100000000) { URL.revokeObjectURL(url); alert('El torneo es demasiado grande para exportar como PNG.'); return; }
+      canvas.width = Math.max(1, Math.floor(image.width * scale));
+      canvas.height = Math.max(1, Math.floor(image.height * scale));
       canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob(blob => { if (blob) download(name, blob, 'image/png'); URL.revokeObjectURL(url); });
-    };
-    image.onerror = () => { URL.revokeObjectURL(url); alert('No se pudo generar la imagen.'); };
-    image.src = url;
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('No se pudo generar el PNG');
+      download(name, blob, 'image/png');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
+
   function standingsSvg(tournament) {
     const rows = standings(tournament);
-    const height = 100 + rows.length * 34;
-    const items = rows.map((team, index) => `<text x="30" y="${90+index*34}" fill="#f4f0e8" font-size="16">${team.position}. ${xml(team.name)}</text><text x="740" y="${90+index*34}" text-anchor="end" fill="#d7ff3f" font-size="16">${team.points || 0} pts · ${team.wins || 0} V · ${team.losses || 0} D</text>`).join('');
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="780" height="${height}"><rect width="100%" height="100%" fill="#111110"/><g font-family="Arial,sans-serif"><text x="30" y="40" fill="#fff" font-size="22">${xml(tournament.name)} · Clasificación</text>${items}</g></svg>`;
+    const widths = [80, nameWidth(rows.map(team => team.name)), 90, 80, 85, 80, 130, 130, 90, 70, 165];
+    const x = widths.map((_, index) => 32 + widths.slice(0, index).reduce((sum, width) => sum + width, 0));
+    const width = widths.reduce((sum, column) => sum + column, 64);
+    const height = 114 + rows.length * 37;
+    const line = (values, y, color) => values.map((value, index) =>
+      `<text x="${x[index]}" y="${y}" fill="${color}" font-size="15">${xml(value)}</text>`).join('');
+    const content = rows.map((team, index) => {
+      const y = 97 + index * 37;
+      return `<rect x="20" y="${y}" width="${width - 40}" height="34" rx="4" fill="${index % 2 ? '#20201e' : '#272724'}"/>${line(standingsValues(team), y + 23, '#f4f0e8')}`;
+    }).join('');
+    const title = tournament.name + ' · Clasificación';
+    return svgDocument(width, height, title,
+      `<text x="32" y="43" fill="#fff" font-size="24" font-weight="bold">${xml(title)}</text>${line(standingsColumns, 82, '#d7ff3f')}${content}`);
   }
-  root.TournamentExport = { bracketSvg, standings, standingsCsv, resultsCsv, download, png, standingsSvg };
+
+  const exporter = { bracketSvg, standings, standingsCsv, resultsCsv, download, png, standingsSvg };
+  if (typeof module === 'object') module.exports = exporter;
+  else root.TournamentExport = exporter;
 })(globalThis);

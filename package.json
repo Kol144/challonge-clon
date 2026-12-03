@@ -2,7 +2,7 @@
   "name": "bracket-brawl",
   "version": "1.0.0",
   "private": true,
-  "description": "Web de torneos con integración de Brawl Stars en Supabase.",
+  "description": "Web de torneos con integración de datos de Brawl Stars.",
   "scripts": {
     "start": "node server.js",
     "test": "node --test"

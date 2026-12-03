@@ -39,11 +39,11 @@ const snapshot = {
 async function generate(api, owner, room) {
   const created = await api('create', owner, { room, snapshot });
   assert.equal(created.status, 200);
-  assert.match(created.data.code, /^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/);
+  assert.match(created.data.code, /^\d{6}$/);
   return created.data;
 }
 
-test('el nombre y la contraseña dan acceso de árbitro y se protegen los permisos y las revisiones', async t => {
+test('el PIN da acceso de árbitro y se protegen los permisos y las revisiones', async t => {
   const api = await serve(t);
   const owner = key(), referee = key(), outsider = key(), room = key(16);
   const { code } = await generate(api, owner, room);
@@ -54,8 +54,9 @@ test('el nombre y la contraseña dan acceso de árbitro y se protegen los permis
   assert.equal(retry.data.state.name, snapshot.name);
   assert.equal(retry.data.code, code);
   assert.equal((await api('create', outsider, { room, snapshot })).status, 403);
-  assert.equal((await api('join', referee, { code })).status, 400);
-  assert.equal((await api('join', referee, { code, name: '   ' })).status, 400);
+  assert.equal((await api('join', referee, { code })).status, 200);
+  assert.equal((await api('read', owner, { room })).data.referees[0].name, 'Árbitro 1');
+  assert.equal((await api('join', referee, { code, name: '   ' })).status, 200);
   assert.equal((await api('join', referee, { code: 'A-BC123', name: 'Dani' })).status, 400);
   const wrong = ['A2AAAA', 'A3AAAA', 'A4AAAA'].find(password => password !== code && password !== other.code);
   assert.equal((await api('join', referee, { code: wrong, name: 'Dani' })).status, 404);
@@ -79,6 +80,7 @@ test('el nombre y la contraseña dan acceso de árbitro y se protegen los permis
   assert.equal((await api('manage', owner, { room, action: 'assign', referee: member, matches: ['inexistente'] })).status, 400);
   assert.equal((await api('manage', owner, { room, action: 'assign', referee: member, matches: ['match-1'] })).status, 200);
   assert.equal((await result({ first: 3, second: 0 })).status, 400);
+  assert.equal((await result({ first: 1, second: 0 })).status, 400);
   const results = await Promise.all([result({ first: 2, second: 1 }), result({ first: 0, second: 2 })]);
   assert.deepEqual(results.map(item => item.status).sort(), [200, 409]);
   const saved = await api('read', owner, { room, knownRevision: 0 });
@@ -144,12 +146,12 @@ test('el organizador conserva el torneo y su acceso tras reiniciar el servidor',
   assert.equal(restored.data.code, code);
 });
 
-test('un torneo guardado con PIN antiguo recibe un código nuevo una vez y conserva sus asignaciones', async t => {
+test('los torneos guardados conservan su código, incluso con letras, y sus asignaciones', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'bracket-legacy-room-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const owner = key(), referee = key(), room = key(16);
   const hash = value => createHash('sha256').update(value).digest('hex');
-  const legacyCode = '012345';
+  const legacyCode = 'AB234C';
   await writeFile(join(directory, room + '.json'), JSON.stringify({
     id: room, owner: hash(owner), state: snapshot, revision: 3, code: legacyCode,
     codeExpiresAt: Date.now() - 1, locked: false, finished: false, nextRefereeNumber: 2,
@@ -157,11 +159,11 @@ test('un torneo guardado con PIN antiguo recibe un código nuevo una vez y conse
   }));
   const api = await serve(t, { sessionDirectory: directory });
   const upgraded = (await api('read', owner, { room })).data;
-  assert.match(upgraded.code, /^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/);
+  assert.equal(upgraded.code, legacyCode);
   assert.equal(upgraded.revision, 3);
   assert.deepEqual(upgraded.state, snapshot);
   assert.equal((await api('read', referee, { room })).data.assignments[0], 'match-1');
-  assert.equal((await api('join', key(), { code: legacyCode, name: 'Dani' })).status, 404);
+  assert.equal((await api('join', key(), { code: legacyCode.toLowerCase() })).status, 200);
   const restarted = await serve(t, { sessionDirectory: directory });
   assert.equal((await restarted('read', owner, { room })).data.code, upgraded.code);
 });

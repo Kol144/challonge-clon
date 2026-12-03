@@ -1,7 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { readFile } = require('node:fs/promises');
 const { chromium } = require('playwright-core');
+const bracket = require('../tournament-bracket');
 
 const site = process.env.BRACKET_SITE || 'http://127.0.0.1:3000';
 const timeout = 12000;
@@ -30,7 +32,7 @@ async function menu(page, action) {
 async function join(page, code, name = 'Dani') {
   await page.getByRole('button', { name: /Unirse a una sesión/i }).click();
   assert.equal(await page.locator('#session-join-form input').count(), 2);
-  await page.getByLabel('Nombre', { exact: true }).fill(name);
+  if (name) await page.locator('#session-referee-name').fill(name);
   await page.locator('#session-invite').fill(code);
   assert.equal(await page.locator('#session-invite').inputValue(), code);
   await page.getByRole('button', { name: 'Unirse al torneo' }).click();
@@ -130,10 +132,108 @@ async function pagesPaths(browser) {
   console.log('Ruta de GitHub Pages simulada: recursos relativos y enlace de invitación.');
 }
 
+async function bracketFeatures(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const errors = errorsOn(page);
+  const t = {
+    id: 'cuadro-prueba', name: 'Copa de verificación', format: 'knockout', scoring: { bestOf: 3 },
+    teams: ['Alfa', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta'].map((name, i) => ({
+      id: 't' + i, name, players: ['Integrante ' + name], playerTags: []
+    }))
+  };
+  bracket.prepareRounds(t);
+  for (const [index] of t.rounds[0].matches.entries()) bracket.setScore(t, 0, index, 2, 1);
+  bracket.advanceRound(t, 0);
+  for (const [index] of t.rounds[1].matches.entries()) bracket.setScore(t, 1, index, 2, 0);
+  bracket.advanceRound(t, 1);
+  bracket.setScore(t, 2, 0, 0, 2);
+  await page.addInitScript(seed => {
+    if (localStorage.getItem('bracket-brawl-index')) return;
+    localStorage.setItem('bracket-brawl-index', JSON.stringify([seed.id]));
+    localStorage.setItem('bracket-brawl-tournament:' + seed.id, JSON.stringify(seed));
+  }, t);
+  await page.goto(site);
+  await page.getByRole('button', { name: 'Abrir ' + t.name }).click();
+  await visible(page.locator('.match-hint').filter({ hasText: 'Pendiente' }));
+  assert.equal(await page.locator('.bracket-grid').getByText(/Integrante/).count(), 0);
+  assert.equal(await page.getByText('Serie de la ronda').count(), 0);
+  await page.waitForFunction(count => document.querySelectorAll('.bracket-lines path').length === count,
+    bracket.connections(t).length);
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const area = page.locator('#bracket-area');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    const [first, second] = await page.locator('#bracket-area .round h3').evaluateAll(nodes =>
+      nodes.map(node => node.getBoundingClientRect().left));
+    assert.ok(second > first);
+    if (width === 390) {
+      assert.equal(await area.evaluate(node => node.scrollWidth > node.clientWidth), true);
+      assert.ok(await area.evaluate(node => { node.scrollLeft = 100; return node.scrollLeft; }));
+    }
+    await page.getByRole('button', { name: 'Ajustar', exact: true }).click();
+    assert.ok(await area.evaluate(node => node.scrollWidth <= node.clientWidth + 2));
+    await page.getByRole('button', { name: 'Ampliar bracket' }).click();
+  }
+  const exports = [
+    ['Bracket SVG', 'bracket.svg', data => assert.match(data.toString(), /connection.*GRAN FINAL|GRAN FINAL.*connection/s)],
+    ['Bracket PNG', 'bracket.png', data => {
+      assert.equal(data.subarray(1, 4).toString(), 'PNG');
+      assert.ok(data.readUInt32BE(16) > 1600);
+    }],
+    ['Clasificación PNG', 'clasificacion.png', data => assert.equal(data.subarray(1, 4).toString(), 'PNG')],
+    ['Clasificación CSV', 'clasificacion.csv', data => assert.match(data.toString(), /Estado.*Campeón/s)],
+    ['Resultados CSV', 'resultados.csv', data => assert.match(data.toString(), /GRAN FINAL.*"0","2"/s)],
+    ['Copia de seguridad JSON', 'torneo.json', data => assert.equal(JSON.parse(data).rounds.length, t.rounds.length)]
+  ];
+  for (const [label, name, check] of exports) {
+    const details = page.locator('.export-actions details');
+    await details.locator('summary').click();
+    const [download] = await Promise.all([page.waitForEvent('download'), details.getByRole('button', { name: label }).click()]);
+    assert.equal(download.suggestedFilename(), name);
+    check(await readFile(await download.path()));
+  }
+  await page.getByRole('button', { name: 'Simular este torneo' }).click();
+  await visible(page.locator('#simulation-screen'));
+  await page.getByRole('button', { name: 'Simular torneo completo' }).click();
+  await visible(page.locator('#simulation-bracket .match-hint').filter({ hasText: /Finalizado/ }).first());
+  await page.getByRole('button', { name: 'Reiniciar simulación' }).click();
+  await visible(page.locator('#simulation-bracket .match-hint').filter({ hasText: /Pendiente/ }));
+  await page.locator('#close-simulation').click();
+  await visible(page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }));
+  await page.locator('#bracket-area [data-round-index="1"]').first().click();
+  await page.locator('[data-score-index="1"]').fill('1');
+  await page.locator('[data-save-score]').click();
+  await visible(page.getByText('RESULTADOS ANTERIORES', { exact: true }));
+  const other = page.locator('[data-winner-id]').nth(1);
+  const [dialog] = await Promise.all([
+    new Promise(resolve => page.once('dialog', async confirmation => {
+      const message = confirmation.message();
+      await confirmation.accept();
+      resolve(message);
+    })),
+    other.click()
+  ]);
+  assert.match(dialog, /GRAN FINAL.*\(0–2\)/s);
+  await page.locator('#close-match-modal').click();
+  assert.equal(await page.locator('#bracket-area .champion').count(), 0);
+  await visible(page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }).first());
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log('Chromium: cuadro a 390, 768 y 1440 px, corrección con historial, simulación y seis descargas válidas.');
+}
+
 async function sharedFeatures(browser) {
   const adminContext = await browser.newContext();
   const refContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const secondRefContext = await browser.newContext();
+  const worker = process.env.BRACKET_TEST_WORKER;
+  if (worker) for (const context of [adminContext, refContext, secondRefContext]) {
+    await context.route(new URL('/api/sessions/**', site).href, async route => {
+      const request = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: new URL(request.pathname, worker).href }) });
+    });
+  }
   const [admin, ref, secondRef] = await Promise.all([adminContext.newPage(), refContext.newPage(), secondRefContext.newPage()]);
   const errors = [admin, ref, secondRef].map(errorsOn);
   await Promise.all([admin, ref, secondRef].map(page => page.goto(site)));
@@ -143,7 +243,7 @@ async function sharedFeatures(browser) {
   ]);
   assert.equal(reserved.status(), 200);
   const { code } = await reserved.json();
-  assert.match(code, /^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/);
+  assert.match(code, /^\d{6}$/);
   await menu(admin, 'Equipos');
   await addTeam(admin, 'Alfa');
   await addTeam(admin, 'Beta');
@@ -159,15 +259,15 @@ async function sharedFeatures(browser) {
   await ref.locator('#session-invite').fill(code.toLowerCase());
   await ref.getByRole('button', { name: 'Unirse al torneo' }).click();
   await visible(ref.locator('#bracket-area .match[role=button]'), 10000);
-  await join(secondRef, code);
+  await join(secondRef, code, '');
   await visible(secondRef.locator('#bracket-area .match[role=button]'), 10000);
 
   await ref.locator('#bracket-area .match[role=button]').click();
   assert.equal(await ref.locator('[data-save-score]').count(), 0);
   assert.equal(await ref.locator('[data-match-bestof]').count(), 0);
   await ref.locator('#close-match-modal').click();
-  const referee = admin.locator('.session-member').filter({ hasText: 'Dani · #1' });
-  await visible(admin.locator('.session-member').filter({ hasText: 'Dani · #2' }));
+  const referee = admin.locator('.session-member').filter({ hasText: 'Dani' });
+  await visible(admin.locator('.session-member').filter({ hasText: 'Árbitro 2' }));
   const id = await referee.locator('option').first().getAttribute('value');
   await referee.locator('select').selectOption(id);
   await referee.getByRole('button', { name: 'Guardar asignaciones' }).click();
@@ -182,7 +282,7 @@ async function sharedFeatures(browser) {
   await visible(ref.locator('.match-kicker').filter({ hasText: /BO3/ }), 10000);
   await ref.locator('#bracket-area .match[role=button]').click();
   await ref.locator('[data-score-index="0"]').fill('2');
-  await ref.locator('[data-score-index="1"]').fill('1');
+  await ref.locator('.score-step-controls').nth(1).getByRole('button', { name: /Aumentar/ }).click();
   await ref.locator('[data-save-score]').click();
   await visible(admin.locator('.match-hint').filter({ hasText: /2 – 1/ }), 10000);
   await ref.reload();
@@ -204,7 +304,7 @@ async function sharedFeatures(browser) {
   await visible(admin.getByText('La sesión ha finalizado.', { exact: true }));
   assert.deepEqual(errors.flat(), []);
   await Promise.all([adminContext.close(), refContext.close(), secondRefContext.close()]);
-  console.log('Chromium: código automático y fijo, QR, contraseña en minúsculas, nombres repetidos, marcador y expulsión.');
+  console.log('Chromium: PIN automático y fijo, QR, acceso solo con PIN, permisos, marcador y expulsión.');
 }
 
 (async () => {
@@ -214,6 +314,7 @@ async function sharedFeatures(browser) {
     if (!process.argv.includes('--sessions-only')) {
       await localFeatures(browser);
       await pagesPaths(browser);
+      await bracketFeatures(browser);
     }
     if (!process.argv.includes('--local-only')) await sharedFeatures(browser);
   } finally { await browser.close(); }

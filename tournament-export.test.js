@@ -24,3 +24,37 @@ test('exporta rondas y marcadores y protege CSV frente a fórmulas', () => {
   assert.match(exporter.standingsCsv(tournament), /"'=EQUIPO"/);
   assert.equal(exporter.standings(tournament)[0].gamesFor, 2);
 });
+
+test('la liga comparte posiciones y conserva diferencias negativas como números en CSV', () => {
+  const tournament = {
+    name: 'Liga',
+    format: 'roundrobin',
+    teams: ['a', 'b', 'c'].map(id => ({ id, name: id })),
+    rounds: []
+  };
+  bracket.prepareRounds(tournament);
+  assert.equal(exporter.standings(tournament).map(team => team.position).join(','), '1,1,1');
+  bracket.setScore(tournament, 0, 0, 1, 0);
+  assert.match(exporter.standingsCsv(tournament), /,"-1","0",/);
+  assert.match(exporter.standingsSvg(tournament), /Disputados.*Partidas ganadas.*Estado/s);
+  assert.equal(bracket.connections(tournament).length, 0);
+});
+
+test('la final y el bronce determinan la posición y se conectan con las semifinales', () => {
+  const tournament = {
+    name: 'Eliminación', format: 'knockout',
+    scoring: { win: 0, draw: 0, loss: 10, bronze: false },
+    teams: ['a', 'b', 'c', 'd'].map(id => ({ id, name: id }))
+  };
+  bracket.prepareRounds(tournament);
+  bracket.setScore(tournament, 0, 0, 1, 0);
+  bracket.setScore(tournament, 0, 1, 1, 0);
+  bracket.advanceRound(tournament, 0);
+  bracket.setScore(tournament, 1, 0, 1, 0);
+  bracket.setScore(tournament, 2, 0, 1, 0);
+  const rows = exporter.standings(tournament);
+  assert.equal(rows.map(team => team.status).join(','), 'Campeón,Subcampeón,Tercer puesto,Eliminado');
+  assert.equal(rows[2].won, 1);
+  assert.equal(bracket.connections(tournament).filter(edge => !edge.passed).length, 2);
+  assert.equal(exporter.bracketSvg(tournament).match(/class="connection"/g).length, 4);
+});
