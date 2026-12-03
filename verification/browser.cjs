@@ -243,7 +243,8 @@ async function sharedFeatures(browser) {
   ]);
   assert.equal(reserved.status(), 200);
   const { code } = await reserved.json();
-  assert.match(code, /^\d{6}$/);
+  const legacy = process.argv.includes('--allow-legacy-worker') && !/^\d{6}$/.test(code);
+  assert.match(code, legacy ? /^[A-Z0-9]{6}$/ : /^\d{6}$/);
   await menu(admin, 'Equipos');
   await addTeam(admin, 'Alfa');
   await addTeam(admin, 'Beta');
@@ -267,7 +268,7 @@ async function sharedFeatures(browser) {
   assert.equal(await ref.locator('[data-match-bestof]').count(), 0);
   await ref.locator('#close-match-modal').click();
   const referee = admin.locator('.session-member').filter({ hasText: 'Dani' });
-  await visible(admin.locator('.session-member').filter({ hasText: 'Árbitro 2' }));
+  await visible(admin.locator('.session-member strong').getByText(legacy ? 'Árbitro' : 'Árbitro 2', { exact: true }));
   const id = await referee.locator('option').first().getAttribute('value');
   await referee.locator('select').selectOption(id);
   await referee.getByRole('button', { name: 'Guardar asignaciones' }).click();
@@ -304,7 +305,8 @@ async function sharedFeatures(browser) {
   await visible(admin.getByText('La sesión ha finalizado.', { exact: true }));
   assert.deepEqual(errors.flat(), []);
   await Promise.all([adminContext.close(), refContext.close(), secondRefContext.close()]);
-  console.log('Chromium: PIN automático y fijo, QR, acceso solo con PIN, permisos, marcador y expulsión.');
+  console.log('Chromium: código ' + (legacy ? 'alfanumérico del Worker anterior' : 'numérico') +
+    ', QR, acceso sin nombre, permisos, marcador y expulsión.');
 }
 
 (async () => {

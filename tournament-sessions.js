@@ -329,7 +329,14 @@
       const token = refereeToken();
       void run(async () => {
         message('Comprobando código…');
-        const next = await request('join', token, { code, name });
+        let next;
+        try {
+          next = await request('join', token, { code, name });
+        } catch (error) {
+          if (name || error.status !== 400 || error.message !== 'Introduce un nombre de hasta 48 caracteres.') throw error;
+          // Workers previously deployed required a name, even for an anonymous referee.
+          next = await request('join', token, { code, name: 'Árbitro' });
+        }
         if (dialog.open && dialogCycle === cycle) enter({ id: next.id, token }, next);
       });
     });
