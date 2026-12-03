@@ -33,7 +33,7 @@
       const row = (teamId, number) => {
         const name = teams.get(teamId) || (number === 1 && match.bye ? 'Pasa directamente' : 'Por decidir');
         const color = match.winnerId && teamId === match.winnerId ? '#d7ff3f' : '#f4f0e8';
-        return `<text x="${x+12}" y="${y+31+number*38}" fill="${color}" font-size="16">${xml(name.slice(0, 27))}</text><text x="${x+250}" y="${y+31+number*38}" fill="${color}" text-anchor="end" font-size="18">${xml(scores[number] ?? '')}</text>`;
+        return `<text x="${x+12}" y="${y+31+number*38}" fill="${color}" font-size="16">${xml(name)}</text><text x="${x+250}" y="${y+31+number*38}" fill="${color}" text-anchor="end" font-size="18">${xml(scores[number] ?? '')}</text>`;
       };
       cards.push(`<rect x="${x}" y="${y}" width="270" height="96" rx="8" fill="#22221f" stroke="#65685a"/><path d="M${x} ${y+48} h270" stroke="#41433a"/>${row(match.teamIds[0],0)}${row(match.teamIds[1],1)}`);
     }));

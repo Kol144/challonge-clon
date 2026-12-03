@@ -410,6 +410,40 @@
     return true;
   }
 
+  function affectedRounds(tournament, roundIndex) {
+    const format = normalizeFormat(tournament.format);
+    const round = tournament.rounds?.[roundIndex];
+    if (!round || round.isBronze || format === 'roundrobin') return [];
+    if (format === 'groups' && round.phase === 'groups') {
+      return tournament.rounds.filter(item => item.phase === 'playoffs');
+    }
+    return tournament.rounds.slice(roundIndex + 1);
+  }
+
+  function correctResult(tournament, roundIndex, matchIndex, kind, value) {
+    const source = tournament.rounds?.[roundIndex]?.matches?.[matchIndex];
+    if (!source || source.bye || !source.teamIds?.[1]) return false;
+    const draft = structuredClone(tournament);
+    const affected = affectedRounds(draft, roundIndex);
+    draft.rounds = draft.rounds.filter(round => !affected.includes(round));
+    if (normalizeFormat(draft.format) === 'double') {
+      const winners = draft.rounds.filter(round => round.bracket === 'winners');
+      if (winners.length) winners[winners.length - 1].losersHandled = false;
+    }
+    const match = draft.rounds[roundIndex].matches[matchIndex];
+    const previous = { scores: source.scores?.slice() || [null, null], winnerId: source.winnerId || null,
+      draw: !!source.draw, at: new Date().toISOString() };
+    let valid = false;
+    if (kind === 'clear') valid = clearWinner(draft, roundIndex, matchIndex);
+    if (kind === 'winner') valid = setWinner(draft, roundIndex, matchIndex, value);
+    if (kind === 'score') valid = setScore(draft, roundIndex, matchIndex, value[0], value[1]);
+    if (!valid) return false;
+    match.resultHistory = [...(source.resultHistory || []), previous].slice(-30);
+    tournament.rounds = draft.rounds;
+    updateRecords(tournament);
+    return true;
+  }
+
   function matchDecided(match, allowDraws) {
     if (!match) return false;
     if (match.bye) return !!match.teamIds?.[0] && !match.teamIds?.[1];
@@ -436,7 +470,7 @@
     const round = rounds[roundIndex];
     if (!round || round.isBronze || round.isFinal) return null;
     if (rounds.slice(roundIndex + 1).some(item => !item.isBronze)) return null;
-    if (!round.matches.length || !round.matches.every(match => match.winnerId)) return null;
+    if (!round.matches.length || !round.matches.every(match => matchDecided(match, false))) return null;
     const next = createNextRound(round.matches.map(match => match.winnerId));
     if (!next.matches.length) return null;
     if (round.phase === 'playoffs') next.phase = 'playoffs';
@@ -495,9 +529,9 @@
     const losersRounds = rounds.filter(round => round.bracket === 'losers');
     const lastWinners = winnersRounds[winnersRounds.length - 1];
     if (!lastWinners || !lastWinners.matches.length) return null;
-    if (!lastWinners.matches.every(match => match.winnerId)) return null;
+    if (!lastWinners.matches.every(match => matchDecided(match, false))) return null;
     const lastLosers = losersRounds[losersRounds.length - 1];
-    if (lastLosers && !lastLosers.matches.every(match => match.winnerId)) return null;
+    if (lastLosers && !lastLosers.matches.every(match => matchDecided(match, false))) return null;
 
     const winnersAlive = lastWinners.matches.map(match => match.winnerId).filter(Boolean);
     const losersAlive = lastLosers ? lastLosers.matches.map(match => match.winnerId).filter(Boolean) : [];
@@ -757,7 +791,7 @@
       (group.length ? group.map(player => '<div class="match-player"><span>' + escape(displayPlayerName(player)) + (player.isStarPlayer ? '<b class="star-player-badge" title="Jugador estrella">★ ESTELAR</b>' : '') + '</span><small>' + escape(player.tag || '') + '</small><strong>' + escape(withoutAccents(player.brawler || 'Brawler sin datos')) + '</strong></div>').join('') : '<p class="match-no-players">Sin jugadores registrados en la API.</p>') + '</section>').join('');
     const seeded = roundLocked(tournament, roundIndex);
     const locked = !options.onScoreSaved || (seeded && !options.canCorrect);
-    const winnerLocked = seeded || locked;
+    const winnerLocked = locked || (seeded && !options.canCorrect);
     const bestOf = effectiveBestOf(tournament, round, match);
     const target = seriesTarget(bestOf);
     const matchSeries = options.onBestOfSaved
@@ -777,7 +811,10 @@
       '<label><span>' + escape(two.name) + '</span><input type="number" min="0" max="' + target + '" step="1" inputmode="numeric" value="' + escape(match.scores?.[1] ?? '') + '" data-score-index="1" ' + (locked ? 'disabled' : '') + '></label></div>' +
       (locked ? '' : '<button type="button" class="winner-choice-reset" data-save-score>GUARDAR MARCADOR</button>') +
       '<small>' + escape(drawHint) + ' Gana quien llegue a ' + target + '.</small></section>';
-    root.innerHTML = '<div class="match-detail-versus"><span>' + escape(one.name) + '</span><b>VS</b><span>' + escape(two.name) + '</span></div>' + winnerChoice + scoreEditor + review + confirmed + (api ? meta : '') +
+    const history = match.resultHistory?.length ? '<section class="winner-choice"><div class="winner-choice-heading">RESULTADOS ANTERIORES</div>' +
+      match.resultHistory.slice().reverse().map(item => '<p>' + escape(item.scores?.join(' – ') || 'Sin marcador') +
+        ' · ' + escape(teamById(item.winnerId)?.name || (item.draw ? 'Empate' : 'Pendiente')) + '</p>').join('') + '</section>' : '';
+    root.innerHTML = history + '<div class="match-detail-versus"><span>' + escape(one.name) + '</span><b>VS</b><span>' + escape(two.name) + '</span></div>' + winnerChoice + scoreEditor + review + confirmed + (api ? meta : '') +
       (api ? '<div class="match-api-source">' + (battle ? 'Posible partida del cruce · pendiente de revisión' : 'Selecciones y jugador estrella pendientes de los datos de la partida') + '</div>' : '') +
       '<div class="match-player-grid">' + players + '</div>';
     if (!locked) {
@@ -858,7 +895,7 @@
         const hint = [match.draw ? 'EMPATE' : '', score ? 'Marcador ' + score : ''].filter(Boolean).join(' · ');
         const bo = 'BO' + effectiveBestOf(tournament, round, match);
         const assigned = options.assigned?.includes(match.id);
-        return '<article class="' + cardClass + '" ' + (two ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
+        return '<article class="' + cardClass + '" data-match-id="' + escape(match.id) + '" ' + (two ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
           '<div class="match-kicker">' + escape(label) + (two ? ' · ' + bo : '') + '</div>' + teamRow(one) + (two ? teamRow(two) : match.bye ? '<div class="team-row bye-label">PASA DIRECTAMENTE</div>' : '<div class="team-row">Por decidir</div>') +
           (two && (hint || assigned) ? '<div class="match-hint">' + escape([assigned ? 'Asignado a ti' : '', hint].filter(Boolean).join(' · ')) + '</div>' : '') + '</article>';
       }).join('');
@@ -871,6 +908,37 @@
     }).join('');
     area.innerHTML = '<div class="bracket-grid" style="grid-template-columns:repeat(' + rounds.length + ',minmax(250px,1fr))">' + columns + '</div>' +
       (champion ? '<div class="champion' + (options.animation?.champion ? ' champion-reveal' : '') + '"><span class="eyebrow">CAMPEÓN</span><strong>' + escape(champion.name) + '</strong></div>' : '');
+    function drawConnections() {
+      const grid = area.querySelector('.bracket-grid');
+      if (!grid) return;
+      grid.querySelector('.bracket-lines')?.remove();
+      const bounds = grid.getBoundingClientRect();
+      const scale = bounds.width / grid.offsetWidth || 1;
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.classList.add('bracket-lines');
+      svg.setAttribute('width', String(grid.scrollWidth));
+      svg.setAttribute('height', String(grid.scrollHeight));
+      for (let index = 0; index < rounds.length - 1; index += 1) {
+        for (const match of rounds[index].matches) {
+          if (!match.winnerId) continue;
+          const destination = rounds.slice(index + 1).flatMap(round => round.matches)
+            .find(item => !item.isBronze && item.teamIds.includes(match.winnerId));
+          const from = grid.querySelector('[data-match-id="' + CSS.escape(match.id) + '"]');
+          const to = destination && grid.querySelector('[data-match-id="' + CSS.escape(destination.id) + '"]');
+          if (!from || !to) continue;
+          const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+          const x1 = (a.right - bounds.left) / scale, y1 = (a.top + a.height / 2 - bounds.top) / scale;
+          const x2 = (b.left - bounds.left) / scale, y2 = (b.top + b.height / 2 - bounds.top) / scale;
+          if (x2 <= x1) continue;
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          const middle = (x1 + x2) / 2;
+          path.setAttribute('d', 'M' + x1 + ' ' + y1 + ' H' + middle + ' V' + y2 + ' H' + x2);
+          svg.append(path);
+        }
+      }
+      grid.prepend(svg);
+    }
+    requestAnimationFrame(drawConnections);
     area.onchange = event => {
       if (event.target.matches('[data-round-bestof]')) {
         options.onRoundBestOf?.(Number(event.target.dataset.roundBestof), event.target.value);
@@ -906,7 +974,7 @@
     createRoundRobinRounds, createGroupRounds, createPlayoffRound, createSwissRound, swissRoundLimit,
     setWinner, clearWinner, setScore, advanceRound, updateRecords, normalizeScoring, normalizeFormat, normalizeBestOf,
     seriesTarget, rankTeams, rankTeamsOf, championOf, prepareRounds, matchDecided,
-    roundLocked, battleCandidates, recordApiBattle, allowsDraw, matchStarted, preserveSeries,
+    roundLocked, affectedRounds, correctResult, battleCandidates, recordApiBattle, allowsDraw, matchStarted, preserveSeries,
     effectiveBestOf, optionalBestOf, setRoundBestOf, setMatchBestOf, bestOfOptions,
     FORMATS, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails
   };

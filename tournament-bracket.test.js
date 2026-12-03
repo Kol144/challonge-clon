@@ -274,3 +274,40 @@ test('un participante pendiente no es un BYE ni un resultado válido', () => {
   assert.equal(Bracket.matchDecided({ ...match, bye: true }, true), true);
   assert.equal(Bracket.matchDecided({ ...match, teamIds: [null, null], bye: true }, true), false);
 });
+
+test('corregir un resultado elimina las rondas dependientes y conserva el historial', () => {
+  const t = makeTournament(4);
+  Bracket.prepareRounds(t);
+  decideRound(t, 0);
+  assert.ok(Bracket.advanceRound(t, 0));
+  const previous = t.rounds[0].matches[0];
+  const winner = previous.teamIds.find(id => id !== previous.winnerId);
+  assert.ok(Bracket.correctResult(t, 0, 0, 'winner', winner));
+  assert.equal(t.rounds.length, 1);
+  assert.equal(t.rounds[0].matches[0].winnerId, winner);
+  assert.equal(t.rounds[0].matches[0].resultHistory.length, 1);
+  assert.ok(Bracket.correctResult(t, 0, 0, 'clear'));
+  assert.equal(t.rounds[0].matches[0].winnerId, null);
+  assert.equal(t.rounds[0].matches[0].resultHistory.length, 2);
+});
+
+test('una corrección inválida no descarta rondas posteriores', () => {
+  const t = makeTournament(4);
+  Bracket.prepareRounds(t);
+  decideRound(t, 0);
+  Bracket.advanceRound(t, 0);
+  const old = JSON.stringify(t);
+  assert.equal(Bracket.correctResult(t, 0, 0, 'score', [99, 0]), false);
+  assert.equal(JSON.stringify(t), old);
+});
+
+test('un ganador fantasma con rival pendiente no permite avanzar', () => {
+  const t = makeTournament(4);
+  Bracket.prepareRounds(t);
+  const match = t.rounds[0].matches[0];
+  match.teamIds[1] = null;
+  match.bye = false;
+  match.winnerId = match.teamIds[0];
+  Bracket.setWinner(t, 0, 1, t.rounds[0].matches[1].teamIds[0]);
+  assert.equal(Bracket.advanceRound(t, 0), null);
+});
