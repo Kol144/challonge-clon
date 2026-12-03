@@ -22,9 +22,9 @@ function createRooms(directory) {
   return {
     get: id => rooms.get(id),
     count: () => rooms.size,
-    activeCodes: now => [...rooms.values()].filter(room => room.codeExpiresAt > now).map(room => room.code),
+    hasCode: code => [...rooms.values()].some(room => room.code === code && !room.finished),
     findByCode: (code, now) => [...rooms.values()].find(room =>
-      room.code === code && room.codeExpiresAt > now && !room.locked && !room.finished),
+      room.code === code && (!room.codeExpiresAt || room.codeExpiresAt > now) && !room.locked && !room.finished),
     set(id, room) {
       if (directory) {
         const file = path.join(directory, id + '.json');

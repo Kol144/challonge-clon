@@ -18,14 +18,15 @@ function createRooms(sql) {
   return {
     get: id => typeof id === 'string' ? read(sql.exec('SELECT data FROM rooms WHERE id = ?', id)) : undefined,
     count: () => sql.exec('SELECT count(*) AS total FROM rooms').one().total,
-    activeCodes: now => sql.exec('SELECT code FROM rooms WHERE expires > ?', now).toArray().map(row => row.code),
+    hasCode: code => sql.exec('SELECT 1 FROM rooms WHERE code = ? AND finished = 0 LIMIT 1', code).toArray().length > 0,
     findByCode: (code, now) => read(sql.exec(
-      'SELECT data FROM rooms WHERE code = ? AND expires > ? AND locked = 0 AND finished = 0 LIMIT 1', code, now)),
+      'SELECT data FROM rooms WHERE code = ? AND (expires = 0 OR expires > ?) AND locked = 0 AND finished = 0 LIMIT 1',
+      code, now)),
     set(id, room) {
       sql.exec(`INSERT INTO rooms (id, code, expires, locked, finished, data) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET code=excluded.code, expires=excluded.expires,
         locked=excluded.locked, finished=excluded.finished, data=excluded.data`,
-      id, room.code, room.codeExpiresAt, Number(room.locked), Number(room.finished), JSON.stringify(room));
+      id, room.code, room.codeExpiresAt ?? 0, Number(room.locked), Number(room.finished), JSON.stringify(room));
     }
   };
 }

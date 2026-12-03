@@ -27,9 +27,10 @@ async function menu(page, action) {
   await page.locator('#open-menu').click();
   await page.locator('#menu').getByRole('button', { name: action }).click();
 }
-async function join(page, code) {
+async function join(page, code, name = 'Dani') {
   await page.getByRole('button', { name: /Unirse a una sesión/i }).click();
-  assert.equal(await page.locator('#session-join-form input').count(), 1);
+  assert.equal(await page.locator('#session-join-form input').count(), 2);
+  await page.getByLabel('Nombre', { exact: true }).fill(name);
   await page.locator('#session-invite').fill(code);
   assert.equal(await page.locator('#session-invite').inputValue(), code);
   await page.getByRole('button', { name: 'Unirse al torneo' }).click();
@@ -121,9 +122,9 @@ async function pagesPaths(browser) {
     url.pathname = url.pathname.replace(/^\/challonge-clon/, '');
     await route.fulfill({ response: await route.fetch({ url: url.href }) });
   });
-  await page.goto(site + '/challonge-clon/#sesion=012345');
+  await page.goto(site + '/challonge-clon/#sesion=aB23Cd');
   await visible(page.getByRole('dialog', { name: 'Entrar como árbitro' }));
-  assert.equal(await page.locator('#session-invite').inputValue(), '012345');
+  assert.equal(await page.locator('#session-invite').inputValue(), 'aB23Cd');
   assert.equal(new URL(page.url()).hash, '');
   assert.deepEqual(errors, []);
   await page.close();
@@ -133,30 +134,41 @@ async function pagesPaths(browser) {
 async function sharedFeatures(browser) {
   const adminContext = await browser.newContext();
   const refContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const [admin, ref] = await Promise.all([adminContext.newPage(), refContext.newPage()]);
-  const errors = [admin, ref].map(errorsOn);
-  await Promise.all([admin, ref].map(page => page.goto(site)));
-  await newTournament(admin, 'Copa compartida');
+  const secondRefContext = await browser.newContext();
+  const [admin, ref, secondRef] = await Promise.all([adminContext.newPage(), refContext.newPage(), secondRefContext.newPage()]);
+  const errors = [admin, ref, secondRef].map(errorsOn);
+  await Promise.all([admin, ref, secondRef].map(page => page.goto(site)));
+  const [reserved] = await Promise.all([
+    admin.waitForResponse(response => response.url().endsWith('/api/sessions/create') && response.request().method() === 'POST'),
+    newTournament(admin, 'Copa compartida')
+  ]);
+  assert.equal(reserved.status(), 200);
+  const { code } = await reserved.json();
+  assert.match(code, /^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/);
   await menu(admin, 'Equipos');
   await addTeam(admin, 'Alfa');
   await addTeam(admin, 'Beta');
   await menu(admin, 'Códigos de árbitro');
-  await admin.getByRole('button', { name: 'Generar código' }).click();
-  await matchText(admin.locator('.session-code'), /^\d{6}$/);
-  const code = await admin.locator('.session-code').innerText();
+  await matchText(admin.locator('.session-code'), new RegExp('^' + code + '$'));
+  await admin.getByRole('button', { name: 'Ocultar código' }).click();
+  await admin.getByRole('button', { name: 'Mostrar código' }).click();
+  assert.equal(await admin.locator('.session-code').innerText(), code);
   await admin.getByRole('button', { name: 'Ver código QR' }).click();
   await visible(admin.getByRole('img', { name: /Código QR/ }));
-  await join(ref, code === '000000' ? '000001' : '000000');
+  await join(ref, 'A'.repeat(6));
   await matchText(ref.locator('#sessions-status'), /no está disponible/);
-  await ref.locator('#session-invite').fill(code);
+  await ref.locator('#session-invite').fill(code.toLowerCase());
   await ref.getByRole('button', { name: 'Unirse al torneo' }).click();
   await visible(ref.locator('#bracket-area .match[role=button]'), 10000);
+  await join(secondRef, code);
+  await visible(secondRef.locator('#bracket-area .match[role=button]'), 10000);
 
   await ref.locator('#bracket-area .match[role=button]').click();
   assert.equal(await ref.locator('[data-save-score]').count(), 0);
   assert.equal(await ref.locator('[data-match-bestof]').count(), 0);
   await ref.locator('#close-match-modal').click();
-  const referee = admin.locator('.session-member').filter({ hasText: 'Árbitro 1' });
+  const referee = admin.locator('.session-member').filter({ hasText: 'Dani · #1' });
+  await visible(admin.locator('.session-member').filter({ hasText: 'Dani · #2' }));
   const id = await referee.locator('option').first().getAttribute('value');
   await referee.locator('select').selectOption(id);
   await referee.getByRole('button', { name: 'Guardar asignaciones' }).click();
@@ -182,14 +194,18 @@ async function sharedFeatures(browser) {
   await visible(admin.locator('.match-hint').filter({ hasText: /2 – 1/ }), 10000);
   await menu(admin, 'Códigos de árbitro');
   admin.once('dialog', dialog => dialog.accept());
-  await admin.locator('.session-member').filter({ hasText: 'Árbitro 1' }).getByRole('button', { name: 'Expulsar' }).click();
+  await referee.getByRole('button', { name: 'Expulsar' }).click();
   await visible(ref.getByRole('button', { name: /Unirse a una sesión/i }), 10000);
-  assert.notEqual(await admin.locator('.session-code').innerText(), code);
+  assert.equal(await admin.locator('.session-code').innerText(), code);
+  await visible(secondRef.locator('.match-hint').filter({ hasText: /2 – 1/ }), 10000);
   await join(ref, code);
-  await matchText(ref.locator('#sessions-status'), /no está disponible/);
+  await matchText(ref.locator('#sessions-status'), /ha cerrado tu acceso/);
+  admin.once('dialog', dialog => dialog.accept());
+  await admin.getByRole('button', { name: 'Finalizar torneo' }).click();
+  await visible(admin.getByText('La sesión ha finalizado.', { exact: true }));
   assert.deepEqual(errors.flat(), []);
-  await Promise.all([adminContext.close(), refContext.close()]);
-  console.log('Chromium en dos perfiles: PIN sin cuenta, QR, permisos, marcador, reconexión y expulsión.');
+  await Promise.all([adminContext.close(), refContext.close(), secondRefContext.close()]);
+  console.log('Chromium: código automático y fijo, QR, contraseña en minúsculas, nombres repetidos, marcador y expulsión.');
 }
 
 (async () => {

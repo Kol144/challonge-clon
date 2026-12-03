@@ -1,9 +1,10 @@
-/* Account-free referee access. Owner credentials stay in the creating browser. */
+/* Referee access with a name and a tournament password. */
 (function (root) {
   'use strict';
-  const VALID_CODE = /^\d{6}$/;
+  const VALID_CODE = /^[A-Za-z0-9]{6}$/;
   const OWNER_KEY = 'bracket-brawl-pin-owners-v1';
   const ACTIVE_KEY = 'bracket-brawl-pin-active-v1';
+  const REFEREE_KEY = 'bracket-brawl-referee-v1';
   const NETWORK_MESSAGE = 'No se pudo conectar con el servidor de árbitros.';
 
   function randomKey(size) {
@@ -14,6 +15,29 @@
   function storedRooms() {
     try { return JSON.parse(localStorage.getItem(OWNER_KEY)) || {}; }
     catch { return {}; }
+  }
+
+  function writeOwnerAccess(tournamentId, update) {
+    const write = () => {
+      const rooms = storedRooms();
+      const previous = Object.hasOwn(rooms, tournamentId) ? rooms[tournamentId] : undefined;
+      const access = update(previous);
+      Object.defineProperty(rooms, tournamentId, { value: access, enumerable: true });
+      localStorage.setItem(OWNER_KEY, JSON.stringify(rooms));
+      return access;
+    };
+    return navigator.locks ? navigator.locks.request(OWNER_KEY, write) : write();
+  }
+
+  let browserRefereeToken;
+  function refereeToken(preferred) {
+    try {
+      const stored = localStorage.getItem(REFEREE_KEY);
+      if (/^[a-f0-9]{64}$/.test(stored)) return stored;
+      browserRefereeToken ??= preferred || randomKey(32);
+      localStorage.setItem(REFEREE_KEY, browserRefereeToken);
+    } catch { browserRefereeToken ??= preferred || randomKey(32); }
+    return browserRefereeToken;
   }
 
   function storeActive(credential) {
@@ -109,6 +133,7 @@
     function enter(access, next) {
       credential = access;
       room = next;
+      if (next.role === 'referee') refereeToken(access.token);
       storeActive(access);
       if (dialog.open) dialog.close();
       onRoom(next, true);
@@ -169,15 +194,18 @@
       open('join', 'Entrar como árbitro');
       content.innerHTML = `
         <form id="session-join-form">
-          <label class="field-label" for="session-invite">Código de seis dígitos</label>
-          <input class="name-input" id="session-invite" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off">
+          <label class="field-label" for="session-referee-name">Nombre</label>
+          <input class="name-input" id="session-referee-name" required maxlength="48" autocomplete="off">
+          <label class="field-label" for="session-invite">Contraseña del torneo</label>
+          <input class="name-input" id="session-invite" type="password" required pattern="[A-Za-z0-9]{6}"
+            maxlength="6" autocomplete="off" aria-describedby="session-invite-hint">
+          <small id="session-invite-hint">Seis caracteres. Puedes usar mayúsculas o minúsculas.</small>
           <div class="session-actions"><button type="submit" class="primary">Unirse al torneo</button>
           <button type="button" class="menu-item" data-close-session>Cancelar</button></div>
         </form>`;
       const code = content.querySelector('#session-invite');
       code.value = prefill;
-      code.focus();
-      code.oninput = () => { code.value = code.value.replace(/\D/g, ''); };
+      content.querySelector('#session-referee-name').focus();
     }
 
     function library() {
@@ -185,14 +213,42 @@
       const rooms = Object.values(storedRooms()).filter(item => item.ready);
       content.innerHTML = rooms.length ? '<div class="session-list">' + rooms.map(item =>
         '<button class="menu-item" type="button" data-open-room="' + escape(item.id) + '">' +
-        escape(item.name) + '</button>').join('') + '</div>' : '<p>Aún no has generado códigos en este navegador.</p>';
+        escape(item.name) + '</button>').join('') + '</div>' : '<p>Aún no hay sesiones abiertas en este navegador.</p>';
     }
 
     function prepare(getTournament) {
       source = getTournament;
       open('prepare', 'Códigos de árbitro');
-      content.innerHTML = '<p>Comparte el código con los árbitros que quieras invitar a este torneo.</p>' +
-        '<button class="primary" type="button" data-create-code>Generar código</button>';
+      content.innerHTML = '<button class="primary" type="button" data-connect-room>Reintentar conexión</button>';
+      return connect(getTournament(), true);
+    }
+
+    function connect(tournament, showManagement = false) {
+      if (!tournament || busy) return;
+      if (!showManagement && storedRooms()[tournament.id]?.reserved) return;
+      const cycle = dialogCycle;
+      if (showManagement) message('Conectando con el torneo…');
+      return run(async () => {
+        let access;
+        try {
+          access = await writeOwnerAccess(tournament.id, previous =>
+            previous || { id: randomKey(16), token: randomKey(32), name: tournament.name });
+        } catch { throw new Error('El navegador no pudo guardar el acceso de organizador.'); }
+        let next = await request('create', access.token, { room: access.id, snapshot: tournament });
+        // A local tournament can be edited between reserving its code and sharing it.
+        if (showManagement && !next.finished && next.revision === 0 && tournament.rev > next.state.rev) {
+          next = await request('save', access.token, { room: access.id, expected: next.revision, snapshot: tournament });
+        }
+        try {
+          access = await writeOwnerAccess(tournament.id, previous => ({
+            ...access, ...previous, reserved: true, ready: showManagement || previous?.ready, name: next.state.name
+          }));
+        } catch { /* The saved access can still recover the room on the next visit. */ }
+        if (!showManagement) return;
+        const showCode = showManagement && dialog.open && dialogCycle === cycle;
+        enter(access, next);
+        if (showCode) manage();
+      });
     }
 
     function listMatches(state) {
@@ -204,23 +260,23 @@
     function renderManagement() {
       if (room?.role !== 'owner') return;
       const matches = listMatches(room.state);
-      const hasCode = !!room.code;
+      const nameCounts = new Map();
+      for (const { name } of room.referees) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
       const button = (action, label, id = '') => '<button class="menu-item" type="button" data-manage="' + action +
         '" data-referee="' + escape(id) + '">' + label + '</button>';
       content.innerHTML = `
         <p data-session-connection></p>
         ${room.finished ? '<p>La sesión ha finalizado.</p>' : `
-          <div class="session-code" aria-label="Código de invitación">${hasCode ? shown ? escape(room.code) : '••••••' : 'Código caducado'}</div>
+          <div class="session-code" aria-label="Código de invitación">${shown ? escape(room.code) : '••••••'}</div>
           <div class="session-actions">
-            ${hasCode ? `<button type="button" class="menu-item" data-reveal-code>${shown ? 'Ocultar código' : 'Mostrar código'}</button>
-              <button type="button" class="menu-item" data-copy-code>Copiar código</button>
-              <button type="button" class="menu-item" data-qr-code>Ver código QR</button>` : ''}
-            ${button('rotate', 'Regenerar código')}
+            <button type="button" class="menu-item" data-reveal-code>${shown ? 'Ocultar código' : 'Mostrar código'}</button>
+            <button type="button" class="menu-item" data-copy-code>Copiar código</button>
+            <button type="button" class="menu-item" data-qr-code>Ver código QR</button>
             ${room.locked ? button('unlock', 'Permitir conexiones') : button('lock', 'Bloquear conexiones')}
             ${button('finish', 'Finalizar torneo')}
           </div><div id="session-qr"></div>`}
         <h3>Árbitros</h3>
-        ${room.referees.map(item => `<div class="session-member"><strong>${escape(item.name)}</strong>
+        ${room.referees.map((item, index) => `<div class="session-member"><strong>${escape(item.name)}${nameCounts.get(item.name) > 1 ? ' · #' + (item.number ?? index + 1) : ''}</strong>
           <small>${item.online ? 'Conectado' : 'Sin conexión reciente'}</small>
           ${room.finished ? '' : `<label class="field-label" for="assign-${escape(item.id)}">Enfrentamientos asignados</label>
             <select id="assign-${escape(item.id)}" class="name-input" multiple>
@@ -260,15 +316,20 @@
       event.preventDefault();
       if (busy || event.target.id !== 'session-join-form') return;
       const code = content.querySelector('#session-invite').value.trim();
+      const name = content.querySelector('#session-referee-name').value.trim();
+      if (!name || name.length > 48) {
+        message('Introduce un nombre de hasta 48 caracteres.');
+        return;
+      }
       if (!VALID_CODE.test(code)) {
-        message('Introduce un PIN de seis dígitos.');
+        message('Introduce la contraseña de seis caracteres (letras y números).');
         return;
       }
       const cycle = dialogCycle;
-      const token = randomKey(32);
+      const token = refereeToken();
       void run(async () => {
         message('Comprobando código…');
-        const next = await request('join', token, { code });
+        const next = await request('join', token, { code, name });
         if (dialog.open && dialogCycle === cycle) enter({ id: next.id, token }, next);
       });
     });
@@ -286,24 +347,13 @@
         if (access) void openSaved(access);
         return;
       }
+      if (button.matches('[data-connect-room]')) {
+        void connect(source?.(), true);
+        return;
+      }
       message('');
       void run(async () => {
-        if (button.matches('[data-create-code]')) {
-          const tournament = source?.();
-          if (!tournament) return;
-          const rooms = storedRooms();
-          const access = Object.hasOwn(rooms, tournament.id) ? rooms[tournament.id] :
-            { id: randomKey(16), token: randomKey(32), name: tournament.name };
-          // Record the capability before creating a room so a retry can recover a lost response.
-          Object.defineProperty(rooms, tournament.id, { value: access, enumerable: true, configurable: true, writable: true });
-          try { localStorage.setItem(OWNER_KEY, JSON.stringify(rooms)); }
-          catch { throw new Error('El navegador no pudo guardar el acceso de organizador.'); }
-          const next = await request('create', access.token, { room: access.id, snapshot: tournament });
-          access.ready = true;
-          localStorage.setItem(OWNER_KEY, JSON.stringify(rooms));
-          enter(access, next);
-          manage();
-        } else if (button.matches('[data-reveal-code]')) {
+        if (button.matches('[data-reveal-code]')) {
           shown = !shown;
           renderManagement();
         } else if (button.matches('[data-copy-code]')) {
@@ -325,8 +375,8 @@
           document.querySelector('#session-qr')?.replaceChildren(image);
         } else if (button.matches('[data-manage]')) {
           const { manage: action, referee } = button.dataset;
-          if (action === 'finish' && !confirm('¿Finalizar el torneo? Se cerrarán los marcadores y caducará el código.')) return;
-          if (action === 'revoke' && !confirm('¿Expulsar a este árbitro? También se regenerará el código.')) return;
+          if (action === 'finish' && !confirm('¿Finalizar el torneo? Se cerrarán los marcadores y se desactivará el código.')) return;
+          if (action === 'revoke' && !confirm('¿Expulsar a este árbitro del torneo?')) return;
           const selected = action === 'assign' ? document.getElementById('assign-' + referee).selectedOptions : [];
           const next = await request('manage', credential.token, { room: room.id, action, referee,
             matches: [...selected].map(option => option.value) });
@@ -342,7 +392,7 @@
     document.addEventListener('visibilitychange', refresh);
 
     return {
-      showJoin, library, prepare, manage, leave,
+      showJoin, library, connect, prepare, manage, leave,
       get room() { return room; },
       get working() { return busy; },
       openTournament(id) {

@@ -17,7 +17,7 @@ const makeRequest = (body, options = {}) => new Request(project + '/functions/v1
 
 test('GitHub Pages: scripts parse and public adapter is present', () => {
   const html = fs.readFileSync('index.html', 'utf8');
-  for (const [, src] of html.matchAll(/<script src="\.\/([^"]+)"/g)) new vm.Script(fs.readFileSync(src, 'utf8'));
+  for (const [, src] of html.matchAll(/<script src="\.\/([^"]+)"/g)) new vm.Script(fs.readFileSync(src.split('?')[0], 'utf8'));
   assert.match(html, /brawl-connection\.js/);
   assert.doesNotMatch(html, /api-token|api-login|api-password|localhost|service_role|sb_secret_/);
 });

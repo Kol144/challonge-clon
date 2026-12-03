@@ -45,7 +45,7 @@ function normalizeTournament(raw){if(!raw||typeof raw!=='object'||Array.isArray(
 $('#close-match-modal').onclick=closeMatchDetails;$('#match-detail-modal').onclick=e=>{if(e.target.hasAttribute('data-close-match'))closeMatchDetails()};$('#close-team-modal').onclick=closeTeamModal;$('#team-modal').onclick=e=>{if(e.target.hasAttribute('data-close-team'))closeTeamModal()};$('#new-form').onsubmit=e=>{e.preventDefault();const name=$('#tournament-name').value.trim();if(!name)return;const t={id:newId(),name,createdAt:new Date().toISOString(),teams:[],rounds:[],apiBattles:[],rev:0};tournaments.unshift(t);save(t);$('#tournament-name').value='';openTournament(t.id)};
 const polls=new Map();
 async function pollTrackedPlayers(t){
-  if((t===sharedTournament&&(!canEditTournament()||sessions.working))||!t?.trackingEnabled||document.hidden||!navigator.onLine||activeId!==t.id||activeBattleLogPolls.has(t.id))return;
+  if(sessions.working||(t===sharedTournament&&!canEditTournament())||!t?.trackingEnabled||document.hidden||!navigator.onLine||activeId!==t.id||activeBattleLogPolls.has(t.id))return;
   const matches=t.rounds.flatMap((round,index)=>TournamentBracket.roundLocked(t,index)?[]:round.matches)
     .filter(match=>match.apiStartedAt&&!match.winnerId&&!match.draw&&!match.bye);
   const tags=[...new Set(matches.flatMap(match=>match.apiRosters?.flatMap(group=>group.split(','))||
@@ -60,7 +60,7 @@ async function pollTrackedPlayers(t){
       try{return {tag,battles:await BrawlStarsData.loadPlayerBattleLog(tag)}}
       catch(error){return {error}}
     });
-    if(active()!==t||(t===sharedTournament&&sessions.working))return;
+    if(active()!==t||sessions.working)return;
     const since=BrawlStarsData.battleTime(t.startedAt);
     const fresh=outcomes.flatMap(item=>(item.battles||[]).filter(battle=>BrawlStarsData.battleTime(battle.battleTime)>=since)
       .map(battle=>({...battle,playerTag:'#'+item.tag})));
@@ -94,7 +94,7 @@ function beginTracking(){
   startTracking(t);
   toast('Torneo iniciado. Abre un cruce y empieza su seguimiento.');
 }
-function openTournament(id){if(!sharedTournament){$$('[data-page]').forEach(button=>button.classList.remove('hidden'));$('#manage-sessions').classList.remove('hidden');$('#manage-sessions').textContent='Códigos de árbitro'}polls.clear();selectedStandingsTeamId=null;selectedRecentPlayerTag='';activeId=id;if(trackingTimer)clearInterval(trackingTimer);$('#active-name').textContent=active().name;show('tournament');menu.classList.add('hidden');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view==='bracket'));renderPage('bracket');startTracking(active())}function sampleRandom(items,count){return TournamentBracket.shuffled(items).slice(0,count)}function stripAccents(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')}function createTestResult(files){const mode=testModes[Math.floor(Math.random()*testModes.length)];return{players:sampleRandom(proPlayerPool,6),portraits:sampleRandom(files,6),mode:stripAccents(mode.name),modeIcon:mode.icon,crownIndex:Math.floor(Math.random()*6),score:Math.random()<.5?[2,0]:[1,2]}}function fitResultLabels(root) {
+function openTournament(id){if(!sharedTournament){$$('[data-page]').forEach(button=>button.classList.remove('hidden'));$('#manage-sessions').classList.remove('hidden');$('#manage-sessions').textContent='Códigos de árbitro'}polls.clear();selectedStandingsTeamId=null;selectedRecentPlayerTag='';activeId=id;if(trackingTimer)clearInterval(trackingTimer);$('#active-name').textContent=active().name;show('tournament');menu.classList.add('hidden');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view==='bracket'));renderPage('bracket');startTracking(active());if(!sharedTournament&&globalThis.navigator?.onLine)void sessions.connect(active())}function sampleRandom(items,count){return TournamentBracket.shuffled(items).slice(0,count)}function stripAccents(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')}function createTestResult(files){const mode=testModes[Math.floor(Math.random()*testModes.length)];return{players:sampleRandom(proPlayerPool,6),portraits:sampleRandom(files,6),mode:stripAccents(mode.name),modeIcon:mode.icon,crownIndex:Math.floor(Math.random()*6),score:Math.random()<.5?[2,0]:[1,2]}}function fitResultLabels(root) {
   for (const label of root.querySelectorAll('.result-player-name, .result-mode-name')) {
     const text = label.firstElementChild;
     const style = getComputedStyle(label);
@@ -682,10 +682,10 @@ function loadSharedRoom(next, first) {
 const sessions = TournamentSessions.mount({
   escapeHtml, toast, onRoom: loadSharedRoom, onLeave: closeActiveTournament,
   onBusy(busy) {
-    $('#tournament').inert = busy && !!sharedTournament;
-    $('#team-modal').inert = busy && !!sharedTournament;
-    $('#match-detail-modal').inert = busy && !!sharedTournament;
-    if (!busy && sharedTournament) void pollTrackedPlayers(sharedTournament);
+    $('#tournament').inert = busy;
+    $('#team-modal').inert = busy;
+    $('#match-detail-modal').inert = busy;
+    if (!busy && active()) void pollTrackedPlayers(active());
   }
 });
 
@@ -810,7 +810,7 @@ if (typeof ResizeObserver === 'function') {
   }).observe(resultView);
 }
 restoreBackground();renderHome();
-const invitation = window.location?.hash.match(/^#sesion=(\d{6})$/);
+const invitation = window.location?.hash.match(/^#sesion=([A-Za-z0-9]{6})$/);
 if (invitation) {
   history.replaceState(null, '', location.pathname + location.search);
   sessions.showJoin(invitation[1]);

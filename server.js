@@ -74,7 +74,7 @@ async function handleRequest(req, res, sessionApi) {
     const { status, body } = await sessionApi(sessionAction[1], req);
     return send(req, res, status, body);
   }
-  const file = siteFiles.get(req.url);
+  const file = siteFiles.get(req.url?.split('?')[0]);
   if (req.method === 'GET' && file) {
     return serveFile(req, res, file, textTypes[path.extname(file)], 'no-cache');
   }

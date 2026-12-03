@@ -4,13 +4,14 @@ const { createHash, randomInt, randomUUID } = require('node:crypto');
 const bracket = require('./tournament-bracket');
 const brawl = require('./brawl-stars');
 
-const PIN_TTL = 2 * 60 * 60 * 1000;
 const REQUEST_LIMIT = 1536 * 1024;
 const MAX_ROOMS = 128;
 const MAX_REFEREES = 32;
 const ROOM_ID = /^[a-f0-9]{32}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
-const PIN = /^\d{6}$/;
+const CODE = /^[A-Za-z0-9]{6}$/;
+const LEGACY_CODE = /^\d{6}$/;
+const CODE_SYMBOLS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 class SessionError extends Error {
   constructor(status, message) {
@@ -110,12 +111,17 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     return room;
   }
 
-  function issueCode(previous) {
-    const time = now();
-    const used = new Set(rooms.activeCodes(time));
+  function issueCode() {
     let code;
-    do { code = String(randomInt(1000000)).padStart(6, '0'); } while (code === previous || used.has(code));
-    return { code, codeExpiresAt: time + PIN_TTL };
+    do {
+      code = Array.from({ length: 6 }, () => CODE_SYMBOLS[randomInt(CODE_SYMBOLS.length)]).join('');
+    } while (!/[A-Z]/.test(code) || !/[0-9]/.test(code) || rooms.hasCode(code));
+    return code;
+  }
+
+  function upgradeCode(room) {
+    if (room.finished || !LEGACY_CODE.test(room.code)) return room;
+    return store({ ...room, code: issueCode(), codeExpiresAt: 0 });
   }
 
   function view(room, actor, knownRevision) {
@@ -129,10 +135,9 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
       result.assignments = actor.assignments;
     } else {
       Object.assign(result, {
-        code: room.codeExpiresAt > now() ? room.code : null,
-        codeExpiresAt: room.codeExpiresAt, locked: room.locked,
-        referees: room.referees.map(({ id, name, assignments }) => ({
-          id, name, assignments, online: seen.has(id) && now() - seen.get(id) < 12000
+        code: room.code, locked: room.locked,
+        referees: room.referees.map(({ id, name, number, assignments }) => ({
+          id, name, number, assignments, online: seen.has(id) && now() - seen.get(id) < 12000
         }))
       });
     }
@@ -144,30 +149,39 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     const existing = rooms.get(body.room);
     if (existing) {
       requireCondition(existing.owner === credential, 403, 'No tienes acceso a esta sesión.');
-      return view(existing);
+      return view(upgradeCode(existing));
     }
     limitCreate(address, now(), 60 * 60 * 1000, 12, 100);
     requireCondition(rooms.count() < MAX_ROOMS, 503, 'El servidor alcanzó el límite de sesiones.');
     validateSnapshot(body.snapshot);
     const room = store({
       id: body.room, owner: credential, state: body.snapshot, revision: 0,
-      referees: [], locked: false, finished: false, ...issueCode()
+      referees: [], locked: false, finished: false, code: issueCode()
     });
     return view(room);
   }
 
   function join(body, credential, address) {
     limitJoin(address, now(), 10 * 60 * 1000, 20, 120);
-    requireCondition(typeof body.code === 'string' && PIN.test(body.code), 400, 'Introduce un PIN de seis dígitos.');
-    const room = rooms.findByCode(body.code, now());
-    requireCondition(room, 404, 'El código no está disponible. Pide uno válido al organizador.');
+    const entered = typeof body.code === 'string' ? body.code.trim() : '';
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    requireCondition(name.length > 0 && name.length <= 48, 400, 'Introduce un nombre de hasta 48 caracteres.');
+    requireCondition(CODE.test(entered), 400, 'Introduce la contraseña de seis caracteres (letras y números).');
+    const code = entered.toUpperCase();
+    const room = rooms.findByCode(code, now());
+    requireCondition(room, 404, 'La contraseña no está disponible. Pide una válida al organizador.');
+    requireCondition(!room.revokedCredentials?.includes(credential),
+      403, 'El organizador ha cerrado tu acceso a la sesión.');
+    requireCondition(room.owner !== credential, 403, 'Este acceso corresponde al organizador.');
     const existing = room.referees.find(referee => referee.credential === credential);
-    if (existing) return view(room, existing);
+    if (existing) {
+      if (existing.name === name) return view(room, existing);
+      const referee = { ...existing, name };
+      return view(store({ ...room, referees: room.referees.map(member => member === existing ? referee : member) }), referee);
+    }
     requireCondition(room.referees.length < MAX_REFEREES, 409, 'El código no está disponible. Contacta con el organizador.');
-    const names = new Set(room.referees.map(referee => referee.name));
-    let number = room.nextRefereeNumber ?? 1;
-    while (names.has('Árbitro ' + number)) number += 1;
-    const referee = { id: randomUUID(), credential, name: 'Árbitro ' + number, assignments: [] };
+    const number = room.nextRefereeNumber ?? 1;
+    const referee = { id: randomUUID(), credential, name, number, assignments: [] };
     const updated = store({ ...room, nextRefereeNumber: number + 1, referees: [...room.referees, referee] });
     return view(updated, referee);
   }
@@ -175,9 +189,6 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
   function manage(room, body) {
     const next = structuredClone(room);
     switch (body.action) {
-      case 'rotate':
-        Object.assign(next, issueCode(room.code));
-        break;
       case 'lock':
         next.locked = true;
         break;
@@ -202,8 +213,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
           referee.assignments = [...new Set(body.matches)];
         } else {
           next.referees = next.referees.filter(member => member.id !== referee.id);
-          // The expelled referee knows the previous PIN and could otherwise re-enter.
-          Object.assign(next, issueCode(room.code));
+          next.revokedCredentials = [...(next.revokedCredentials ?? []), referee.credential];
         }
         break;
       }
@@ -245,7 +255,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     const owner = room?.owner === credential;
     const actor = room?.referees.find(referee => referee.credential === credential);
     requireCondition(owner || actor, 403, 'Ya no tienes acceso a esta sesión.');
-    if (action === 'read') return view(room, owner ? null : actor, body.knownRevision);
+    if (action === 'read') return view(owner ? upgradeCode(room) : room, owner ? null : actor, body.knownRevision);
     requireCondition(!room.finished, 409, 'La sesión ya ha finalizado.');
     if (action === 'manage') {
       requireCondition(owner, 403, 'Esta acción está reservada al organizador.');

@@ -2,8 +2,8 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { randomBytes } = require('node:crypto');
-const { mkdtemp, readdir, readFile, rm } = require('node:fs/promises');
+const { createHash, randomBytes } = require('node:crypto');
+const { mkdtemp, readdir, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { createSiteServer } = require('./server');
@@ -39,11 +39,11 @@ const snapshot = {
 async function generate(api, owner, room) {
   const created = await api('create', owner, { room, snapshot });
   assert.equal(created.status, 200);
-  assert.match(created.data.code, /^\d{6}$/);
+  assert.match(created.data.code, /^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/);
   return created.data;
 }
 
-test('el PIN da acceso de árbitro y el servidor protege los permisos y las revisiones', async t => {
+test('el nombre y la contraseña dan acceso de árbitro y se protegen los permisos y las revisiones', async t => {
   const api = await serve(t);
   const owner = key(), referee = key(), outsider = key(), room = key(16);
   const { code } = await generate(api, owner, room);
@@ -54,22 +54,24 @@ test('el PIN da acceso de árbitro y el servidor protege los permisos y las revi
   assert.equal(retry.data.state.name, snapshot.name);
   assert.equal(retry.data.code, code);
   assert.equal((await api('create', outsider, { room, snapshot })).status, 403);
-  assert.equal((await api('join', referee, { code: 'ABC123' })).status, 400);
-  const wrong = ['000000', '000001', '000002'].find(pin => pin !== code && pin !== other.code);
-  assert.equal((await api('join', referee, { code: wrong })).status, 404);
-  const joined = await api('join', referee, { code });
+  assert.equal((await api('join', referee, { code })).status, 400);
+  assert.equal((await api('join', referee, { code, name: '   ' })).status, 400);
+  assert.equal((await api('join', referee, { code: 'A-BC123', name: 'Dani' })).status, 400);
+  const wrong = ['A2AAAA', 'A3AAAA', 'A4AAAA'].find(password => password !== code && password !== other.code);
+  assert.equal((await api('join', referee, { code: wrong, name: 'Dani' })).status, 404);
+  const joined = await api('join', referee, { code: code.toLowerCase(), name: '  Dani  ' });
   assert.equal(joined.data.id, room);
   assert.equal(joined.data.role, 'referee');
   assert.equal(joined.data.code, undefined);
   assert.equal(joined.data.owner, undefined);
   assert.equal((await api('read', referee, { room: otherRoom })).status, 403);
-  assert.equal((await api('manage', referee, { room, action: 'rotate' })).status, 403);
+  assert.equal((await api('manage', referee, { room, action: 'lock' })).status, 403);
   assert.equal((await api('save', referee, { room, expected: 0, snapshot })).status, 403);
 
   const read = await api('read', owner, { room, knownRevision: 0 });
   assert.equal(read.data.state, undefined);
   assert.equal(read.data.referees[0].online, true);
-  assert.equal(read.data.referees[0].name, 'Árbitro 1');
+  assert.equal(read.data.referees[0].name, 'Dani');
   assert.equal(read.data.referees[0].credential, undefined);
   const member = read.data.referees[0].id;
   const result = values => api('result', referee, { room, matchId: 'match-1', expected: 0, ...values });
@@ -85,36 +87,34 @@ test('el PIN da acceso de árbitro y el servidor protege los permisos y las revi
   assert.equal((await api('result', referee, { room, matchId: 'match-1', expected: 1, first: 2, second: 0 })).status, 409);
 });
 
-test('la rotación, expulsión, caducidad y cierre invalidan el código anterior', async t => {
+test('el código es fijo y la expulsión revoca solo al árbitro seleccionado aunque tenga el mismo nombre', async t => {
   let now = 10000000;
   const api = await serve(t, { now: () => now });
-  const owner = key(), referee = key(), room = key(16);
+  const owner = key(), referee = key(), secondReferee = key(), room = key(16);
   const { code } = await generate(api, owner, room);
-  const joinWith = (pin, token = referee) => api('join', token, { code: pin });
+  const joinWith = (token = referee) => api('join', token, { code, name: 'Dani' });
   const manage = (action, fields) => api('manage', owner, { room, action, ...fields });
+  now += 3 * 60 * 60 * 1000;
+  assert.equal((await api('read', owner, { room })).data.code, code);
   await manage('lock');
-  assert.equal((await joinWith(code)).status, 404);
+  assert.equal((await joinWith()).status, 404);
   await manage('unlock');
-  assert.equal((await joinWith(code)).status, 200);
-  const rotated = (await manage('rotate')).data;
-  assert.notEqual(rotated.code, code);
-  assert.equal((await joinWith(code, key())).status, 404);
-  assert.equal((await api('read', referee, { room })).status, 200);
-
-  const expelled = (await manage('revoke', { referee: rotated.referees[0].id })).data;
-  assert.notEqual(expelled.code, rotated.code);
+  assert.equal((await joinWith()).status, 200);
+  assert.equal((await joinWith(secondReferee)).status, 200);
+  const { referees } = (await api('read', owner, { room })).data;
+  assert.deepEqual(referees.map(({ name, number }) => [name, number]), [['Dani', 1], ['Dani', 2]]);
+  assert.notEqual(referees[0].id, referees[1].id);
+  await manage('assign', { referee: referees[0].id, matches: ['match-1'] });
+  const expelled = (await manage('revoke', { referee: referees[0].id })).data;
+  assert.equal(expelled.code, code);
+  assert.deepEqual(expelled.referees.map(({ id }) => id), [referees[1].id]);
   assert.equal((await api('read', referee, { room })).status, 403);
-  assert.equal((await joinWith(rotated.code, key())).status, 404);
-  now = expelled.codeExpiresAt + 1;
-  assert.equal((await joinWith(expelled.code, key())).status, 404);
-  const renewed = (await manage('rotate')).data;
-  assert.notEqual(renewed.code, expelled.code);
-  const accepted = key();
-  assert.equal((await joinWith(renewed.code, accepted)).status, 200);
-  assert.equal((await api('read', owner, { room })).data.referees[0].name, 'Árbitro 2');
+  assert.equal((await joinWith()).status, 403);
+  assert.equal((await joinWith(key())).status, 200);
+  assert.equal((await api('read', secondReferee, { room })).status, 200);
   assert.equal((await manage('finish')).data.code, null);
-  assert.equal((await joinWith(renewed.code, key())).status, 404);
-  assert.equal((await api('read', accepted, { room })).data.finished, true);
+  assert.equal((await joinWith(key())).status, 404);
+  assert.equal((await api('read', secondReferee, { room })).data.finished, true);
 });
 
 test('el servidor limita los intentos y rechaza solicitudes de otros orígenes', async t => {
@@ -122,11 +122,11 @@ test('el servidor limita los intentos y rechaza solicitudes de otros orígenes',
   const owner = key(), room = key(16);
   const { code } = await generate(api, owner, room);
   assert.equal((await api('create', owner, { room, snapshot }, 'https://otro.example')).status, 403);
-  const wrong = code === '000000' ? '000001' : '000000';
+  const wrong = code === 'A2AAAA' ? 'A3AAAA' : 'A2AAAA';
   for (let attempt = 0; attempt < 20; attempt++) {
-    assert.equal((await api('join', key(), { code: wrong })).status, 404);
+    assert.equal((await api('join', key(), { code: wrong, name: 'Dani' })).status, 404);
   }
-  assert.equal((await api('join', key(), { code })).status, 429);
+  assert.equal((await api('join', key(), { code, name: 'Dani' })).status, 429);
 });
 
 test('el organizador conserva el torneo y su acceso tras reiniciar el servidor', async t => {
@@ -142,4 +142,26 @@ test('el organizador conserva el torneo y su acceso tras reiniciar el servidor',
   const restored = await restarted('read', owner, { room });
   assert.equal(restored.data.state.name, snapshot.name);
   assert.equal(restored.data.code, code);
+});
+
+test('un torneo guardado con PIN antiguo recibe un código nuevo una vez y conserva sus asignaciones', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'bracket-legacy-room-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const owner = key(), referee = key(), room = key(16);
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const legacyCode = '012345';
+  await writeFile(join(directory, room + '.json'), JSON.stringify({
+    id: room, owner: hash(owner), state: snapshot, revision: 3, code: legacyCode,
+    codeExpiresAt: Date.now() - 1, locked: false, finished: false, nextRefereeNumber: 2,
+    referees: [{ id: 'old-referee', credential: hash(referee), name: 'Árbitro 1', assignments: ['match-1'] }]
+  }));
+  const api = await serve(t, { sessionDirectory: directory });
+  const upgraded = (await api('read', owner, { room })).data;
+  assert.match(upgraded.code, /^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{6}$/);
+  assert.equal(upgraded.revision, 3);
+  assert.deepEqual(upgraded.state, snapshot);
+  assert.equal((await api('read', referee, { room })).data.assignments[0], 'match-1');
+  assert.equal((await api('join', key(), { code: legacyCode, name: 'Dani' })).status, 404);
+  const restarted = await serve(t, { sessionDirectory: directory });
+  assert.equal((await restarted('read', owner, { room })).data.code, upgraded.code);
 });

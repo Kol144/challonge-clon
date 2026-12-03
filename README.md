@@ -28,19 +28,19 @@ Desde el inicio puedes abrir **Modo simulación** para generar entre 2 y 32 equi
 
 ### Códigos de árbitro
 
-En un torneo abierto, entra en **☰ → Códigos de árbitro → Generar código**. Comparte el PIN de seis dígitos o el QR. El árbitro entra desde **Unirse a una sesión** solo con el PIN. El servidor le asigna un nombre como «Árbitro 1». El organizador asigna los enfrentamientos desde el mismo panel. El acceso de organizador queda en el navegador que generó el código. Los códigos duran dos horas y se pueden regenerar o bloquear. Expulsar a un árbitro también cambia el código.
+Al abrir un torneo, el servidor le asigna un código fijo de seis letras y números. Puedes copiarlo o mostrar su QR en **☰ → Códigos de árbitro**. El árbitro introduce su nombre y ese código como contraseña en **Unirse a una sesión**. Se aceptan nombres repetidos y la contraseña admite mayúsculas y minúsculas. En el mismo panel, el organizador puede asignar enfrentamientos, expulsar árbitros, bloquear nuevas conexiones o finalizar el torneo. Expulsar a un árbitro revoca el acceso de su navegador y conserva el código del torneo. El acceso de organizador se guarda en el navegador donde se abrió el torneo.
 
 - **Servidor de Bracket Brawl.** Arranca con `npm start`. Si ambos dispositivos están en la misma red, accede desde ellos a la dirección del equipo que ejecuta Node. El servidor guarda las salas en `.bracket-sessions/` o en `BRACKET_SESSION_DIR`. En contenedores, usa una carpeta persistente y una sola instancia de Node.
 - **GitHub Pages.** Para el acceso por Internet desde la web pública hace falta un servidor de Bracket Brawl accesible por HTTPS. Configura su URL terminada en `/api/sessions/` en `sessions-config.js`, añade su origen a `connect-src` en `index.html` y autoriza el origen de Pages con `ALLOWED_ORIGINS` en el servidor.
 - **Verificación.** Con el servidor iniciado, ejecuta `node verification/browser.cjs` con `playwright-core` disponible y `CHROMIUM` si necesitas indicar el ejecutable. `BRACKET_SITE` permite usar un puerto de prueba distinto.
 
-#### Publicar el servidor de PIN con Cloudflare
+#### Publicar el servidor de árbitros con Cloudflare
 
 El Worker usa un Durable Object con SQLite para almacenar las salas y proteger las escrituras simultáneas. Funciona con Workers Free. GitHub Pages continúa sirviendo los archivos de la web. El organizador y los árbitros pueden usarla desde redes distintas sin instalar nada.
 
 1. Desde la raíz del proyecto, autoriza Wrangler en la cuenta de Cloudflare que administrará el proyecto con `npx wrangler@4.170.0 login`.
 2. Ejecuta `npx wrangler@4.170.0 deploy`. El archivo `wrangler.toml` configura el servidor y permite solicitudes desde `https://kol144.github.io`.
 3. Usa la URL HTTPS devuelta por Cloudflare. Añade `/api/sessions/` para el valor `url` de `sessions-config.js` y añade el origen HTTPS sin la ruta a `connect-src` en `index.html`.
-4. Publica esos cambios en GitHub Pages y prueba el flujo con dos perfiles. Verifica que el árbitro puede entrar con el PIN y que el organizador ve su marcador.
+4. Publica esos cambios en GitHub Pages y prueba el flujo con dos perfiles. Verifica que el árbitro puede entrar con su nombre y la contraseña del torneo y que el organizador ve su marcador.
 
 Para probar el servidor en local, usa `npx wrangler@4.170.0 dev --port 3020 --var ALLOWED_ORIGINS:http://127.0.0.1:3000`. Sirve la web en el puerto 3000 con `npm start` y usa `http://127.0.0.1:3020/api/sessions/` en la configuración local. En la copia local del HTML, añade `http://127.0.0.1:3020` a `connect-src`.
