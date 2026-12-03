@@ -145,7 +145,7 @@ test('simulated tournament and team forms save validated tags and reject duplica
     if (!elements.has(selector)) {
       const classes = new Set();
       elements.set(selector, {
-        id: selector.slice(1), value: '', dataset: {}, addEventListener() {},
+        id: selector.slice(1), value: '', dataset: {}, addEventListener() {}, append() {},
         querySelector: element, querySelectorAll: () => [], prepend() {},
         classList: {
           add: name => classes.add(name), remove: name => classes.delete(name),
@@ -160,7 +160,7 @@ test('simulated tournament and team forms save validated tags and reject duplica
   const document = {
     querySelector: element, getElementById: id => element('#' + id),
     querySelectorAll: selector => selector === '.player-tag-input' ? fields : [],
-    addEventListener() {}, createElement: () => ({})
+    addEventListener() {}, createElement: () => ({ append() {}, addEventListener() {} })
   };
   vm.runInNewContext(script, {
     document, window: { addEventListener() {} }, setTimeout() {}, clearInterval() {},

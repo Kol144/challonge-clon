@@ -10,7 +10,7 @@ const siteFiles = new Map([
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/team-import.js', 'team-import.js'],
   ['/brawl-connection.js', 'brawl-connection.js'], ['/brawl-stars.js', 'brawl-stars.js'],
   ['/tournament-bracket.js', 'tournament-bracket.js'], ['/tournament-sessions.js', 'tournament-sessions.js'],
-  ['/tournament-simulation.js', 'tournament-simulation.js'], ['/sessions-config.js', 'sessions-config.js'],
+  ['/tournament-simulation.js', 'tournament-simulation.js'], ['/tournament-export.js', 'tournament-export.js'], ['/sessions-config.js', 'sessions-config.js'],
   ['/bracket-app.js', 'bracket-app.js'], ['/tournament-extras.css', 'tournament-extras.css']
 ]);
 const textTypes = {

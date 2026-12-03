@@ -81,3 +81,7 @@
 .score-step-controls { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
 .score-step-controls button { min-width: 44px; min-height: 44px; border: 1px solid #ffffff55; border-radius: 8px; color: var(--ink); background: #ffffff10; font-size: 20px; cursor: pointer; }
 .score-step-controls button:focus-visible { outline: 2px solid var(--lime); }
+.export-actions details { position: relative; }
+.export-actions summary { cursor: pointer; list-style: none; }
+.export-actions details[open] { background: var(--card); padding: 8px; border: 1px solid var(--line); border-radius: 8px; z-index: 3; }
+.export-actions details button { display: block; min-width: 190px; text-align: left; }
