@@ -163,10 +163,17 @@
   margin-top: 18px;
 }
 /* The paper artwork has its row dividers at 27%, 51.5% and 75.5%. */
+.bracket-grid {
+  --match-width: clamp(310px, calc(100vw - 44px), 350px);
+  --match-height: 315px;
+  --match-spacing: 36px;
+  gap: 48px;
+}
 .bracket-grid .match {
-  width: 250px;
-  min-height: 250px;
-  height: 250px;
+  width: var(--match-width);
+  min-height: var(--match-height);
+  height: var(--match-height);
+  margin-bottom: var(--match-spacing);
   padding: 0;
 }
 .bracket-grid .team-row {
@@ -181,11 +188,11 @@
   gap: 4px;
   justify-content: center;
   text-align: center;
-  font-size: 21px;
+  font-size: 27px;
 }
 .bracket-grid .team-row + .team-row { top: 52%; }
 .bracket-grid .team-name { justify-content: center; line-height: 1.15; }
-.bracket-grid .team-name-short { font-size: 34px; }
+.bracket-grid .team-name-short { font-size: 44px; }
 .bracket-grid .team-name > span {
   /* Bangers glyphs can extend past the text advance width. */
   padding-inline: .2em;
@@ -194,7 +201,12 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.bracket-grid .winner-crown { width: 22px; height: 22px; flex-basis: 22px; }
+.bracket-grid .winner-crown { width: 29px; height: 29px; flex-basis: 29px; }
+.bracket-grid .round h3 { font-size: 25px; }
+.bracket-grid .match-kicker { font-size: 16px; }
+@media (max-width: 760px) {
+  .bracket-grid { gap: 32px; }
+}
 .bracket-grid .match-hint { position: absolute; top: 77%; inset-inline: 8%; padding: 0; }
 #main-view:has(> #bracket-screen) { width: 100%; max-width: none; padding-bottom: 0; }
 #bracket-screen { display: flex; flex-direction: column; min-height: calc(100dvh - 121px); }
@@ -211,6 +223,17 @@
   #bracket-screen { min-height: calc(100dvh - 106px); }
   #bracket-screen > .view-heading { width: calc(100% - 32px); }
 }
+#bracket-screen .bracket-grid-tree { align-items: start; }
+.round-tree {
+  --match-pitch: calc(var(--match-height) + var(--match-spacing));
+}
+.round-tree > h3 {
+  margin-bottom: calc(17px + (var(--round-step) - 1) * var(--match-pitch) / 2);
+}
+.round-tree > .match:not(:last-of-type) {
+  margin-bottom: calc(var(--round-step) * var(--match-pitch) - var(--match-height));
+}
+.bracket-grid .match-preview { cursor: default; }
 /* Keep the score form spacing independent of the winner controls. */
 .match-score-editor {
   display: grid;
@@ -297,7 +320,7 @@
   </div>
   <button class="primary modal-submit" type="submit">Añadir y continuar</button>
 </form></section></div><div id="match-detail-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="match-detail-title"><div class="modal-backdrop" data-close-match></div><section class="modal-card match-detail-card"><div class="modal-head"><div><div class="eyebrow">DETALLES DEL ENFRENTAMIENTO</div><h2 id="match-detail-title">Partido</h2></div><button class="close-menu" type="button" id="close-match-modal" aria-label="Cerrar detalles">×</button></div><div id="match-detail-content"></div></section></div><div id="delete-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="delete-title"><div class="modal-backdrop" data-close-delete></div><section class="modal-card"><div class="modal-head"><div><div class="eyebrow">CONFIRMACIÓN</div><h2 id="delete-title">¿Eliminar torneo?</h2></div><button class="close-menu" type="button" id="close-delete-modal" aria-label="Cerrar">×</button></div><p id="delete-message">Se borrarán el torneo y sus datos guardados. Esta acción no se puede deshacer.</p><div class="confirm-actions"><button class="menu-item" type="button" id="cancel-delete">Cancelar</button><button class="primary danger-button" type="button" id="confirm-delete">Sí, eliminar</button></div></section></div><input id="background-file" type="file" accept="image/*,video/*" hidden><div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-<script src="./team-import.js"></script><script src="./brawl-connection.js"></script><script src="./brawl-stars.js"></script><script src="./tournament-bracket.js"></script>
+<script src="./team-import.js"></script><script src="./brawl-connection.js"></script><script src="./brawl-stars.js"></script><script src="./tournament-bracket.js?v=conexiones"></script>
 <script src="./sessions-config.js"></script>
 <script src="./tournament-sessions.js?v=2"></script>
 <script src="./tournament-simulation.js"></script>
