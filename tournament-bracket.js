@@ -985,17 +985,20 @@
           const isWinner = team && match.winnerId === team.id;
           const crown = isWinner ? '<img class="winner-crown" src="./assets/corona-estelar.png" alt="" aria-hidden="true">' : '';
           const score = team ? match.scores?.[match.teamIds.indexOf(team.id)] : null;
-          return '<div class="team-row' + (isWinner ? ' winner' : '') + (team && loserId === team.id ? ' eliminated' : '') + '"><span class="team-name">' + (team ? escape(team.name) : 'Por decidir') + crown + '</span>' +
+          const name = team?.name || 'Por decidir';
+          const shortName = Array.from(name.trim()).length <= 5;
+          return '<div class="team-row' + (isWinner ? ' winner' : '') + (team && loserId === team.id ? ' eliminated' : '') +
+            '"><span class="team-name' + (shortName ? ' team-name-short' : '') + '"><span>' + escape(name) + '</span>' + crown + '</span>' +
             (Number.isInteger(score) ? '<b class="team-score">' + score + '</b>' : '') + '</div>';
         };
         const score = match.scores?.some(Number.isFinite) ? match.scores.join(' – ') : '';
-        const hint = [matchStatus(tournament, round, match), match.draw ? 'Empate' : '',
+        const status = matchStatus(tournament, round, match);
+        const hint = [options.assigned?.includes(match.id) ? 'Asignado a ti' : '', status === 'Pendiente' ? '' : status, match.draw ? 'Empate' : '',
           score ? 'Marcador ' + score : ''].filter(Boolean).join(' · ');
-        const bo = 'BO' + effectiveBestOf(tournament, round, match);
-        const assigned = options.assigned?.includes(match.id);
+        const bestOf = effectiveBestOf(tournament, round, match);
         return '<article class="' + cardClass + '" data-match-id="' + escape(match.id) + '" ' + (two ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
-          '<div class="match-kicker">' + escape(label) + (two ? ' · ' + bo : '') + '</div>' + teamRow(one) + (two ? teamRow(two) : match.bye ? '<div class="team-row bye-label">PASA DIRECTAMENTE</div>' : '<div class="team-row">Por decidir</div>') +
-          (!match.bye ? '<div class="match-hint">' + (assigned ? '<span>Asignado a ti</span> · ' : '') + escape(hint) + '</div>' : '') + '</article>';
+          '<div class="match-kicker">' + escape(label) + (two && bestOf > 1 ? ' · BO' + bestOf : '') + '</div>' + teamRow(one) + (two ? teamRow(two) : match.bye ? '<div class="team-row bye-label">PASA DIRECTAMENTE</div>' : '<div class="team-row">Por decidir</div>') +
+          (!match.bye && hint ? '<div class="match-hint">' + escape(hint) + '</div>' : '') + '</article>';
       }).join('');
       const label = nextRoundLabel(tournament, round);
       const advanceText = !options.readOnly && label

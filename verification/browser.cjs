@@ -155,7 +155,8 @@ async function bracketFeatures(browser) {
   }, t);
   await page.goto(site);
   await page.getByRole('button', { name: 'Abrir ' + t.name }).click();
-  await visible(page.locator('.match-hint').filter({ hasText: 'Pendiente' }));
+  await visible(page.locator('.match').first());
+  assert.equal(await page.locator('.match-hint').filter({ hasText: /Pendiente/ }).count(), 0);
   assert.equal(await page.locator('.bracket-grid').getByText(/Integrante/).count(), 0);
   assert.equal(await page.getByText('Serie de la ronda').count(), 0);
   await page.waitForFunction(count => document.querySelectorAll('.bracket-lines path').length === count,
@@ -198,9 +199,11 @@ async function bracketFeatures(browser) {
   await page.getByRole('button', { name: 'Simular torneo completo' }).click();
   await visible(page.locator('#simulation-bracket .match-hint').filter({ hasText: /Finalizado/ }).first());
   await page.getByRole('button', { name: 'Reiniciar simulación' }).click();
-  await visible(page.locator('#simulation-bracket .match-hint').filter({ hasText: /Pendiente/ }));
+  await visible(page.locator('#simulation-bracket .match').first());
+  assert.equal(await page.locator('#simulation-bracket .match-hint').filter({ hasText: /Pendiente/ }).count(), 0);
   await page.locator('#close-simulation').click();
-  await visible(page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }));
+  await visible(page.locator('#bracket-area .match').first());
+  assert.equal(await page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }).count(), 0);
   await page.locator('#bracket-area [data-round-index="1"]').first().click();
   await page.locator('[data-score-index="1"]').fill('1');
   await page.locator('[data-save-score]').click();
@@ -217,7 +220,8 @@ async function bracketFeatures(browser) {
   assert.match(dialog, /GRAN FINAL.*\(0–2\)/s);
   await page.locator('#close-match-modal').click();
   assert.equal(await page.locator('#bracket-area .champion').count(), 0);
-  await visible(page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }).first());
+  await visible(page.locator('#bracket-area .match').first());
+  assert.equal(await page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }).count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
   console.log('Chromium: cuadro a 390, 768 y 1440 px, corrección con historial, simulación y seis descargas válidas.');
