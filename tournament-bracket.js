@@ -12,11 +12,17 @@
     swiss: 'Sistema suizo',
     groups: 'Grupos + playoffs'
   });
+  const PAIRING_MODES = Object.freeze({ random: 'Al azar', points: 'Por puntos de la clasificación' });
   const BEST_OF = Object.freeze([1, 3, 5, 7]);
   const DEFAULT_SCORING = Object.freeze({ win: 3, draw: 1, loss: 0, bronze: false, bestOf: 1 });
 
   function normalizeFormat(format) {
     return Object.prototype.hasOwnProperty.call(FORMATS, format) ? format : 'knockout';
+  }
+
+  function normalizePairing(value, format) {
+    if (value === 'random' || value === 'points') return value;
+    return format === 'swiss' ? 'points' : 'random';
   }
 
   function normalizeBestOf(value) {
@@ -204,8 +210,8 @@
     const groups = tournament.groups || [];
     const qualified = groups.map(group => rankTeamsOf(tournament, group.teamIds).slice(0, 2));
     if (qualified.length < 2 || qualified.some(list => list.length < 2)) return null;
-    const qualifiers = [qualified[0][0].id, qualified[1][1].id, qualified[1][0].id, qualified[0][1].id];
-    const round = createSeededRound(qualifiers);
+    const qualifiers = qualified.flat().map(team => team.id);
+    const round = createSeededRound(orderForPairing(tournament, qualifiers));
     if (!round) return null;
     round.phase = 'playoffs';
     round.isFinal = qualifiers.length <= 2;
@@ -231,7 +237,7 @@
   }
 
   function createSwissRound(tournament) {
-    const ids = rankTeams(tournament).map(team => team.id);
+    const ids = orderForPairing(tournament, tournament.teams.map(team => team.id));
     if (ids.length < 2) return null;
     const pairs = playedPairs(tournament);
     const remaining = ids.slice();
@@ -303,6 +309,15 @@
     return rankTeamsOf(tournament, null);
   }
 
+  function orderForPairing(tournament, ids) {
+    const entrants = ids.filter(Boolean);
+    if (entrants.length < 2) return entrants;
+    if (normalizePairing(tournament.pairing, tournament.format) === 'points' && tournament.rounds?.length) {
+      return rankTeamsOf(tournament, entrants).map(team => team.id);
+    }
+    return shuffled(entrants);
+  }
+
   // --- Resultados ---
 
   function toScore(value) {
@@ -341,7 +356,7 @@
 
   function matchStarted(match) {
     return !match.bye && (!!match.winnerId || !!match.draw || !!match.apiStartedAt ||
-      !!match.apiGames?.length || !!match.scores?.some(Number.isFinite));
+      !!match.apiGames?.length || !!match.scores?.some(score => score > 0));
   }
 
   function preserveSeries(tournament, rounds = tournament.rounds || []) {
@@ -381,7 +396,9 @@
     const winnerId = one === target ? match.teamIds[0] : two === target ? match.teamIds[1] : null;
     // Rounds already used for seeding can only receive corrections that preserve the outcome.
     if (roundLocked(tournament, roundIndex) && (winnerId !== match.winnerId || draw !== !!match.draw)) return false;
-    Object.assign(match, { playedBestOf: bestOf, scores: [one, two], draw, winnerId });
+    const empty = one === 0 && two === 0 && !draw;
+    Object.assign(match, { playedBestOf: empty && !match.apiStartedAt && !match.apiGames?.length ? undefined : bestOf,
+      scores: empty ? [null, null] : [one, two], draw, winnerId });
     updateRecords(tournament);
     return true;
   }
@@ -465,9 +482,15 @@
   function matchDecided(match, allowDraws) {
     if (!match) return false;
     if (match.bye) return !!match.teamIds?.[0] && !match.teamIds?.[1];
-    if (!match.teamIds?.[0] || !match.teamIds?.[1]) return false;
-    return (Boolean(match.winnerId) && match.teamIds.includes(match.winnerId)) ||
-      (allowDraws && match.draw === true);
+    const [first, second] = match.teamIds || [];
+    if (!first || !second || first === second) return false;
+    const [a, b] = Array.isArray(match.scores) ? match.scores : [];
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0) return false;
+    const playedBestOf = optionalBestOf(match.playedBestOf);
+    if (a === b) return !!allowDraws && match.draw === true &&
+      (playedBestOf ? a < seriesTarget(playedBestOf) : a > 0);
+    if (playedBestOf && Math.max(a, b) !== seriesTarget(playedBestOf)) return false;
+    return match.winnerId === (a > b ? first : second);
   }
 
   function restoreResults(tournament) {
@@ -483,9 +506,11 @@
       const scores = Array.isArray(match.scores) ? match.scores : [];
       const [a, b] = scores;
       const target = seriesTarget(effectiveBestOf(tournament, round, match));
+      // Older snapshots can contain an empty 0–0. Saving an actual 0–0 draw freezes its series.
+      const hasScore = a > 0 || b > 0 || (match.draw === true && !!optionalBestOf(match.playedBestOf));
       const valid = first !== second && teams.has(first) && teams.has(second) &&
         Number.isInteger(a) && Number.isInteger(b) && a >= 0 && b >= 0 &&
-        a <= target && b <= target && (a !== target || b !== target);
+        hasScore && a <= target && b <= target && (a !== target || b !== target);
       const previousWinner = match.winnerId;
       const previousDraw = match.draw;
       match.bye = false;
@@ -532,7 +557,7 @@
     if (!round || round.isBronze || round.isFinal) return null;
     if (rounds.slice(roundIndex + 1).some(item => !item.isBronze)) return null;
     if (!round.matches.length || !round.matches.every(match => matchDecided(match, false))) return null;
-    const next = createSeededNextRound(round.matches.map(match => match.winnerId));
+    const next = createSeededNextRound(orderForPairing(tournament, round.matches.map(match => match.winnerId)));
     if (!next?.matches.length) return null;
     if (round.phase === 'playoffs') next.phase = 'playoffs';
     rounds.push(next);
@@ -603,7 +628,8 @@
     if (pendingLosers.length) {
       const entrants = [...losersAlive, ...pendingLosers];
       if (entrants.length) {
-        const round = { name: `REPESCA ${losersRounds.length + 1}`, bracket: 'losers', teamCount: entrants.length, matches: pairUp(entrants), seeded: true };
+        const round = { name: `REPESCA ${losersRounds.length + 1}`, bracket: 'losers', teamCount: entrants.length,
+          matches: pairUp(orderForPairing(tournament, entrants)), seeded: true };
         lastWinners.losersHandled = true;
         rounds.push(round);
         updateRecords(tournament);
@@ -612,7 +638,7 @@
     }
 
     if (lastWinners.matches.length > 1) {
-      const next = createSeededNextRound(winnersAlive);
+      const next = createSeededNextRound(orderForPairing(tournament, winnersAlive));
       if (next) {
         if (next.matches.length === 1) { next.name = 'FINAL DE GANADORES'; next.isFinal = false; }
         rounds.push(next);
@@ -622,7 +648,8 @@
     }
 
     if (losersAlive.length > 1) {
-      const round = { name: `REPESCA ${losersRounds.length + 1}`, bracket: 'losers', teamCount: losersAlive.length, matches: pairUp(losersAlive), seeded: true };
+      const round = { name: `REPESCA ${losersRounds.length + 1}`, bracket: 'losers', teamCount: losersAlive.length,
+        matches: pairUp(orderForPairing(tournament, losersAlive)), seeded: true };
       rounds.push(round);
       updateRecords(tournament);
       return round;
@@ -945,17 +972,15 @@
     return edges;
   }
 
-  function previewBracketRounds(rounds, edges) {
+  function previewBracketRounds(rounds) {
     const visibleRounds = rounds.slice();
     let previous = visibleRounds.at(-1);
     while (!previous.isFinal && !previous.isBronze && previous.matches.length > 1) {
       const teamCount = previous.matches.length;
       const matches = [];
       for (let index = 0; index + 1 < teamCount; index += 2) {
-        const sources = previous.matches.slice(index, index + 2);
         const id = 'preview-' + visibleRounds.length + '-' + index;
-        matches.push({ id, teamIds: sources.map(match => match.winnerId || null) });
-        edges.push(...sources.map(match => ({ from: match.id, to: id, span: 1, passed: true })));
+        matches.push({ id, teamIds: [null, null] });
       }
       previous = { name: roundName(teamCount), teamCount, matches, preview: true,
         isFinal: teamCount === 2, phase: previous.phase };
@@ -992,7 +1017,7 @@
     const edges = connections(tournament);
     const treeStart = format === 'knockout' ? 0 : format === 'groups'
       ? rounds.findIndex(round => round.phase === 'playoffs') : -1;
-    const visibleRounds = treeStart >= 0 ? previewBracketRounds(rounds, edges) : rounds;
+    const visibleRounds = treeStart >= 0 ? previewBracketRounds(rounds) : rounds;
     const columns = visibleRounds.map((round, roundIndex) => {
       const inTree = treeStart >= 0 && roundIndex >= treeStart && !round.isBronze;
       const step = inTree ? rounds[treeStart].matches.length / round.matches.length : 1;
@@ -1007,7 +1032,7 @@
         const scored = animations.matchIds?.has(match.id);
         const cardClass = 'match' + (round.preview ? ' match-preview' : fresh ? ' match-enter' : '') + (scored ? ' match-scored' : '') + (round.isFinal ? ' final-card' : '') + (match.isBronze ? ' bronze-card' : '') + (!two && match.bye ? ' bye-match' : '') + (match.draw ? ' draw-match' : '');
         const teamRow = team => {
-          const isWinner = team && match.winnerId === team.id;
+          const isWinner = !match.bye && team && match.winnerId === team.id;
           const crown = isWinner ? '<img class="winner-crown" src="./assets/corona-estelar.png" alt="" aria-hidden="true">' : '';
           const score = team ? match.scores?.[match.teamIds.indexOf(team.id)] : null;
           const name = team?.name || 'Por decidir';
@@ -1017,13 +1042,15 @@
             (Number.isInteger(score) ? '<b class="team-score">' + score + '</b>' : '') + '</div>';
         };
         const score = match.scores?.some(Number.isFinite) ? match.scores.join(' – ') : '';
-        const status = round.preview ? '' : matchStatus(tournament, round, match);
-        const hint = [options.assigned?.includes(match.id) ? 'Asignado a ti' : '', status === 'Pendiente' ? '' : status, match.draw ? 'Empate' : '',
+        const status = round.preview ? 'Por sortear' : matchStatus(tournament, round, match);
+        const assigned = options.assigned?.includes(match.id);
+        const hint = [status, match.draw ? 'Empate' : '',
           score ? 'Marcador ' + score : ''].filter(Boolean).join(' · ');
         const bestOf = effectiveBestOf(tournament, round, match);
         return '<article class="' + cardClass + '" data-match-id="' + escape(match.id) + '" ' + (two && !round.preview ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
           '<div class="match-kicker">' + escape(label) + (two && !round.preview && bestOf > 1 ? ' · BO' + bestOf : '') + '</div>' + teamRow(one) + (two ? teamRow(two) : match.bye ? '<div class="team-row bye-label">PASA DIRECTAMENTE</div>' : '<div class="team-row">Por decidir</div>') +
-          (!match.bye && hint ? '<div class="match-hint">' + escape(hint) + '</div>' : '') + '</article>';
+          (match.bye ? '' : '<div class="match-hint">' + (assigned ? '<span>Asignado a ti</span> · ' : '') +
+            escape(hint) + '</div>') + '</article>';
       }).join('');
       const label = nextRoundLabel(tournament, round);
       const advanceText = !options.readOnly && label
@@ -1108,10 +1135,10 @@
   return {
     shuffled, nextPowerOfTwo, roundName, createInitialRound, createNextRound, createSeededRound, createBronzeRound,
     createRoundRobinRounds, createGroupRounds, createPlayoffRound, createSwissRound, swissRoundLimit,
-    setWinner, clearWinner, setScore, advanceRound, updateRecords, normalizeScoring, normalizeFormat, normalizeBestOf,
+    setWinner, clearWinner, setScore, advanceRound, updateRecords, normalizeScoring, normalizeFormat, normalizePairing, normalizeBestOf,
     seriesTarget, rankTeams, rankTeamsOf, compareRecords, championOf, prepareRounds, matchDecided, restoreResults, matchStatus,
     roundLocked, affectedRounds, correctResult, battleCandidates, recordApiBattle, allowsDraw, matchStarted, preserveSeries,
     effectiveBestOf, optionalBestOf, setRoundBestOf, setMatchBestOf, bestOfOptions,
-    FORMATS, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails, connections, connectionPath
+    FORMATS, PAIRING_MODES, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails, connections, connectionPath
   };
 });

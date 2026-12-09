@@ -75,7 +75,15 @@ async function localFeatures(browser) {
   await visible(page.getByText('Gamma', { exact: true }));
   await menu(page, 'Opciones del torneo');
   await page.locator('#scoring-bestof').selectOption('3');
+  await page.getByLabel('Emparejamiento de las próximas rondas').selectOption('points');
   await page.getByRole('button', { name: 'Guardar reglas' }).click();
+  await page.locator('[data-view=bracket]').click();
+  await visible(page.locator('.match-preview').getByText('Por sortear'));
+  await visible(page.locator('.bye-match').getByText('PASA DIRECTAMENTE'));
+  assert.equal(await page.locator('#bracket-area .winner-crown').count(), 0);
+  assert.equal(await page.locator('#bracket-area .team-score').count(), 0);
+  await page.locator('[data-view=standings]').click();
+  assert.deepEqual(await page.locator('.ranking tbody td:nth-child(3)').allTextContents(), ['0', '0', '0']);
   await page.locator('[data-view=bracket]').click();
   await page.locator('[data-match-index]').first().click();
   await page.locator('[data-match-bestof]').selectOption('1');
@@ -92,6 +100,13 @@ async function localFeatures(browser) {
   await menu(page, /Volver a mis torneos/);
   await page.reload();
   await page.getByRole('button', { name: 'Abrir Copa local' }).click();
+  await matchText(page.locator('.match-hint').first(), /4 – 1/);
+  await menu(page, 'Opciones del torneo');
+  assert.equal(await page.getByLabel('Emparejamiento de las próximas rondas').inputValue(), 'points');
+  await page.getByLabel('Emparejamiento de las próximas rondas').selectOption('random');
+  await page.getByRole('button', { name: 'Guardar reglas' }).click();
+  assert.equal(await page.getByLabel('Emparejamiento de las próximas rondas').inputValue(), 'random');
+  await page.locator('[data-view=bracket]').click();
   await matchText(page.locator('.match-hint').first(), /4 – 1/);
   await menu(page, /Volver a mis torneos/);
   await page.getByRole('button', { name: 'Modo simulación' }).click();
@@ -156,7 +171,7 @@ async function bracketFeatures(browser) {
   await page.goto(site);
   await page.getByRole('button', { name: 'Abrir ' + t.name }).click();
   await visible(page.locator('.match').first());
-  assert.equal(await page.locator('.match-hint').filter({ hasText: /Pendiente/ }).count(), 0);
+  await visible(page.locator('.bronze-card .match-hint').filter({ hasText: /Pendiente/ }));
   assert.equal(await page.locator('.bracket-grid').getByText(/Integrante/).count(), 0);
   assert.equal(await page.getByText('Serie de la ronda').count(), 0);
   await page.waitForFunction(count => document.querySelectorAll('.bracket-lines path').length === count,
@@ -200,10 +215,10 @@ async function bracketFeatures(browser) {
   await visible(page.locator('#simulation-bracket .match-hint').filter({ hasText: /Finalizado/ }).first());
   await page.getByRole('button', { name: 'Reiniciar simulación' }).click();
   await visible(page.locator('#simulation-bracket .match').first());
-  assert.equal(await page.locator('#simulation-bracket .match-hint').filter({ hasText: /Pendiente/ }).count(), 0);
+  await visible(page.locator('#simulation-bracket .bronze-card .match-hint').filter({ hasText: /Pendiente/ }));
   await page.locator('#close-simulation').click();
   await visible(page.locator('#bracket-area .match').first());
-  assert.equal(await page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }).count(), 0);
+  await visible(page.locator('#bracket-area .bronze-card .match-hint').filter({ hasText: /Pendiente/ }));
   await page.locator('#bracket-area [data-round-index="1"]').first().click();
   await page.locator('[data-score-index="1"]').fill('1');
   await page.locator('[data-save-score]').click();
@@ -221,7 +236,7 @@ async function bracketFeatures(browser) {
   await page.locator('#close-match-modal').click();
   assert.equal(await page.locator('#bracket-area .champion').count(), 0);
   await visible(page.locator('#bracket-area .match').first());
-  assert.equal(await page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }).count(), 0);
+  assert.equal(await page.locator('#bracket-area .match-hint').filter({ hasText: /Pendiente/ }).count(), 2);
   assert.deepEqual(errors, []);
   await context.close();
   console.log('Chromium: cuadro a 390, 768 y 1440 px, corrección con historial, simulación y seis descargas válidas.');

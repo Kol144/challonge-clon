@@ -40,7 +40,7 @@
         positions.set(match.id, { x, y });
         const rows = match.teamIds.map((id, side) => {
           const name = teams.get(id) || (side === 1 && match.bye ? 'Pasa directamente' : 'Por decidir');
-          const color = id && id === match.winnerId ? '#d7ff3f' : '#f4f0e8';
+          const color = !match.bye && id && id === match.winnerId ? '#d7ff3f' : '#f4f0e8';
           const baseline = y + 51 + side * 40;
           return `<text x="${x + 14}" y="${baseline}" fill="${color}" font-size="17">${xml(name)}</text><text x="${x + cardWidth - 15}" y="${baseline}" fill="${color}" text-anchor="end" font-size="18">${xml(match.scores?.[side])}</text>`;
         });
@@ -68,6 +68,7 @@
       stage: 0, lastLoss: -1, place: 0, status: 'Pendiente'
     }]));
     const rounds = tournament.rounds || [];
+    const started = Boolean(tournament.startedAt) || rounds.some(round => round.matches.some(engine.matchStarted));
     const playoffs = format === 'groups' && rounds.some(round => round.phase === 'playoffs');
     const elimination = format === 'knockout' || format === 'double' || playoffs;
     const finished = rounds.length && (format !== 'swiss' || rounds.length >= engine.swissRoundLimit(tournament)) &&
@@ -112,7 +113,7 @@
         team.status = bronze?.matches.some(match => match.teamIds.includes(team.id) && !match.winnerId)
           ? 'Disputa el bronce' : 'Eliminado';
       } else if (!elimination && finished) team.status = 'Finalizado';
-      else if (team.played || team.stage) team.status = 'En competición';
+      else if (started && (team.played || team.stage)) team.status = 'En competición';
     }
     function compare(a, b) {
       if (elimination) {
@@ -137,8 +138,8 @@
     const rows = [['Ronda', 'Equipo 1', 'Equipo 2', 'Serie', 'Marcador 1', 'Marcador 2', 'Ganador', 'Estado']];
     for (const round of tournament.rounds || []) for (const match of round.matches || []) {
       rows.push([round.name, teams.get(match.teamIds[0]), teams.get(match.teamIds[1]),
-        'BO' + engine.effectiveBestOf(tournament, round, match), match.scores?.[0], match.scores?.[1],
-        teams.get(match.winnerId), match.draw ? 'Empate' : engine.matchStatus(tournament, round, match)]);
+        match.bye ? '' : 'BO' + engine.effectiveBestOf(tournament, round, match), match.scores?.[0], match.scores?.[1],
+        match.bye ? '' : teams.get(match.winnerId), match.draw ? 'Empate' : engine.matchStatus(tournament, round, match)]);
     }
     return '\ufeff' + rows.map(csvRow).join('\r\n');
   }

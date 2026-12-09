@@ -40,6 +40,18 @@ test('la liga comparte posiciones y conserva diferencias negativas como números
   assert.equal(bracket.connections(tournament).length, 0);
 });
 
+test('un pase directo y los cruces pendientes tienen cero partidos disputados', () => {
+  const tournament = {
+    name: 'Copa nueva', format: 'knockout',
+    teams: ['a', 'b', 'c'].map(id => ({ id, name: id })),
+    rounds: []
+  };
+  bracket.prepareRounds(tournament);
+  assert.ok(exporter.standings(tournament).every(team => team.played === 0 && team.won === 0 && team.status === 'Pendiente'));
+  const bye = exporter.resultsCsv(tournament).split('\r\n').find(row => row.includes('Pase directo'));
+  assert.match(bye, /,"","","","","","Pase directo"$/);
+});
+
 test('la final y el bronce determinan la posición y se conectan con las semifinales', () => {
   const tournament = {
     name: 'Eliminación', format: 'knockout',

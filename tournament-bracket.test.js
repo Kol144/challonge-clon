@@ -126,6 +126,46 @@ test('el empate reparte los puntos de empate en una liga', () => {
   assert.equal(tournament.teams[0].draws, 1);
   assert.equal(tournament.teams[0].wins, 0);
   assert.equal(Bracket.championOf(tournament), null);
+  Bracket.restoreResults(tournament);
+  assert.equal(Bracket.matchStatus(tournament, tournament.rounds[0], tournament.rounds[0].matches[0]), 'Finalizado');
+  assert.equal(tournament.teams[0].points, 1);
+});
+
+test('un 0–0 sin resultado confirmado sigue pendiente al cargar una jornada', () => {
+  const tournament = makeTournament(4);
+  tournament.format = 'roundrobin';
+  Bracket.prepareRounds(tournament);
+  const round = tournament.rounds[0];
+  const [unconfirmed, inferredByAnOldWorker] = round.matches;
+  unconfirmed.scores = [0, 0];
+  Object.assign(inferredByAnOldWorker, { scores: [0, 0], draw: true });
+
+  Bracket.restoreResults(tournament);
+  for (const match of round.matches) {
+    assert.deepEqual(match.scores, [null, null]);
+    assert.equal(Bracket.matchStatus(tournament, round, match), 'Pendiente');
+    assert.equal(Bracket.matchStarted(match), false);
+  }
+  assert.ok(tournament.teams.every(team => team.points === 0 && team.draws === 0));
+});
+
+test('el sorteo de la siguiente ronda empareja por puntos o al azar según las reglas', t => {
+  const tournament = makeTournament(6);
+  tournament.rounds = [Bracket.createSeededRound(tournament.teams.map(team => team.id))];
+  for (const matchIndex of [2, 3]) {
+    assert.ok(Bracket.setScore(tournament, 0, matchIndex, 1, 0));
+  }
+  const stage = structuredClone(tournament.rounds[0]);
+  function drawWith(pairing) {
+    const copy = { ...structuredClone(tournament), pairing };
+    const next = Bracket.advanceRound(copy, 0);
+    assert.deepEqual(copy.rounds[0], stage);
+    return next.matches.map(match => match.teamIds);
+  }
+  assert.deepEqual(drawWith('points'), [['t3', 't5'], ['t1', 't2']]);
+  let step = 0;
+  t.mock.method(Math, 'random', () => ++step / 100);
+  assert.deepEqual(drawWith('random'), [['t2', 't3'], ['t5', 't1']]);
 });
 
 test('la eliminación directa rechaza empates y series fuera de rango', () => {
