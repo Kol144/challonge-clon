@@ -27,6 +27,12 @@
     });
   }
   const entries = () => transaction('readonly', store => store.getAll());
+  const update = record => transaction('readwrite',store=>store.put(record));
+  const dropTrash = cutoff => transaction('readwrite',store=>{
+    const scan=store.openCursor();
+    scan.onsuccess=()=>{ const cursor=scan.result; if(!cursor)return;
+      if(cursor.value.kind==='trash' && cursor.value.at<=cutoff)cursor.delete();cursor.continue(); };
+  });
   const remove = key => transaction('readwrite', store => store.delete(key));
   function checkpoint(tournament, kind = 'backup') {
     const data = TournamentData.portable(tournament);
@@ -48,6 +54,7 @@
     if (text.length > 24 * 1024 * 1024) throw new Error('La copia supera los 24 MB.');
     let envelope;
     try { envelope = JSON.parse(text); } catch { throw new Error('El archivo JSON está dañado.'); }
+    if (envelope && !envelope.schema && !envelope.version && Array.isArray(envelope.rounds)) return TournamentData.portable(envelope);
     if (envelope?.schema !== 'bracket-brawl' || envelope.version !== 1) throw new Error('Versión de copia incompatible.');
     return TournamentData.portable(envelope.tournament);
   }
@@ -56,5 +63,5 @@
     list: subject => transaction('readonly',store => store.index('subject').getAll(subject),'pending'),
     remove: key => transaction('readwrite',store => store.delete(key),'pending')
   };
-  globalThis.TournamentLibrary = { pending, entries, remove, checkpoint, encode, decode };
+  globalThis.TournamentLibrary = { pending, entries, remove, update, dropTrash, checkpoint, encode, decode };
 })();

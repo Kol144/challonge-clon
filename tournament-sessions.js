@@ -12,17 +12,28 @@
       value => value.toString(16).padStart(2, '0')).join('');
   }
 
-  function storedRooms() {
-    try { return JSON.parse(localStorage.getItem(OWNER_KEY)) || {}; }
-    catch { return {}; }
+  const OWNER_TAB = OWNER_KEY + ':tab';
+  function readRooms(storage,key) {
+    try { return JSON.parse(storage.getItem(key)) || {}; } catch { return {}; }
   }
-
+  function storedRooms() {
+    const rooms = readRooms(localStorage,OWNER_KEY), tokens=readRooms(sessionStorage,OWNER_TAB);
+    for(const entry of Object.values(rooms)) if (!entry.token && tokens[entry.id]) entry.token=tokens[entry.id];
+    return rooms;
+  }
   function writeOwnerAccess(tournamentId, update) {
     const write = () => {
-      const rooms = storedRooms();
-      const previous = Object.hasOwn(rooms, tournamentId) ? rooms[tournamentId] : undefined;
-      const access = update(previous);
-      Object.defineProperty(rooms, tournamentId, { value: access, enumerable: true });
+      const rooms = readRooms(localStorage,OWNER_KEY);
+      const previous = Object.hasOwn(rooms,tournamentId) ? storedRooms()[tournamentId] : undefined;
+      const access = update(previous), persistent={...access};
+      if(access.tabOnly && access.token) {
+        const tokens=readRooms(sessionStorage,OWNER_TAB);
+        tokens[access.id]=access.token;
+        sessionStorage.setItem(OWNER_TAB,JSON.stringify(tokens));
+        if(readRooms(sessionStorage,OWNER_TAB)[access.id]!==access.token)throw new Error('No se pudo guardar el acceso en la pestaña.');
+        delete persistent.token;
+      }
+      Object.defineProperty(rooms,tournamentId,{value:persistent,enumerable:true});
       localStorage.setItem(OWNER_KEY, JSON.stringify(rooms));
       return access;
     };
@@ -307,7 +318,7 @@
       if (!nextSecret) return;
       const token = randomKey(32);
       const next = await request('recover', token, { room: id, secret, nextSecret });
-      const access = { id, token, ready: true, name: next.state.name };
+      const access = { id, token, ready:true, tabOnly:true, name:next.state.name };
       enter(access, next);
       await writeOwnerAccess(next.state.id, () => access);
     }
@@ -330,9 +341,10 @@
           access = await writeOwnerAccess(tournament.id, previous =>
             previous || { id: randomKey(16), token: randomKey(32), name: tournament.name });
         } catch { throw new Error('El navegador no pudo guardar el acceso de organizador.'); }
-        if (tournament.format === 'ffa') {
+        if (!access.token) throw new Error('Recupera el acceso con tu código desde Sesiones privadas.');
+        if (tournament.format === 'ffa' || tournament.rules && JSON.stringify(CompetitionRules.rules(tournament.rules))!==JSON.stringify(CompetitionRules.rules())) {
           const features = await request('capabilities',access.token,{}).catch(()=>null);
-          if (!features?.ffa) throw new Error('Este servidor todavía no admite árbitros para Free For All.');
+          if (!features?.ffa) throw new Error('Este servidor todavía no admite las reglas avanzadas de este torneo.');
         }
         let next = await request('create', access.token, { room: access.id, snapshot: tournament });
         // A local tournament can be edited between reserving its code and sharing it.
@@ -375,6 +387,9 @@
       for (const { name } of room.referees) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
       const button = (action, label, id = '') => '<button class="menu-item" type="button" data-manage="' + action +
         '" data-referee="' + escape(id) + '">' + label + '</button>';
+      const filters = '<option value="pending">Todos los pendientes</option><option value="none">Retirar todos</option>'+
+        room.state.rounds.map((r,i)=>'<option value="r'+i+'">'+escape(r.name)+'</option>').join('')+
+        (room.state.groups || []).map((g,i)=>'<option value="g'+i+'">'+escape(g.name)+'</option>').join('');
       content.innerHTML = `
         <p data-session-connection></p>
         ${room.finished ? '<p>La sesión ha finalizado.</p>' : `
@@ -395,7 +410,8 @@
               ${matches.map(([id, label]) => `<option value="${escape(id)}"${item.assignments.includes(id) ? ' selected' : ''}>${escape(label)}</option>`).join('')}
             </select><div class="session-actions">${button('assign', 'Guardar asignaciones', item.id)}
             ${room.controlsVersion ? button('permission',item.canScore ? 'Solo lectura' : 'Permitir marcadores',item.id) : ''}
-            ${item.pending ? button('approve','Aprobar acceso',item.id) : ''}${button('revoke', 'Expulsar', item.id)}</div>`}
+            ${item.pending ? button('approve','Aprobar acceso',item.id) : ''}${button('revoke', 'Expulsar', item.id)}</div>
+            <label>Selección masiva<select class="name-input" data-batch="${escape(item.id)}"><option value="">Elegir</option>${filters}</select></label>`}
           </div>`).join('') || '<p>Aún no se ha unido ningún árbitro.</p>'}`;
       if (room.audit?.length) {
         const list = document.createElement('details');
@@ -421,6 +437,7 @@
 
     function openSaved(access) {
       return run(async () => {
+        if(!access.token) throw new Error('Usa Recuperar acceso de organizador para abrir esta sesión.');
         try {
           const next = await request('read', access.token, { room: access.id });
           enter(access, next);
@@ -466,6 +483,20 @@
         }
         if (dialog.open && dialogCycle === cycle) enter({ id: next.id, token }, next);
       });
+    });
+
+    dialog.addEventListener('change',event=>{
+      const select=event.target.closest('select[data-batch]');
+      if(!select || !select.value || room?.role!=='owner')return;
+      const chosen=select.value;
+      const ids=new Set(room.state.rounds.flatMap((r,i)=>r.matches.filter(m=>{
+        if(!m.teamIds[1])return false;
+        if(chosen==='pending')return !m.winnerId && !m.draw && !m.places;
+        return chosen==='r'+i || chosen==='g'+r.groupIndex;
+      }).map(m=>m.id)));
+      const list=document.getElementById('assign-'+select.dataset.batch);
+      for(const option of list.options)option.selected=chosen!=='none' && (ids.has(option.value) || option.selected);
+      list.focus();
     });
 
     dialog.addEventListener('click', event => {
@@ -525,6 +556,10 @@
           const next = await request('manage', credential.token, { room: room.id, action, referee, ...options,
             matches: [...selected].map(option => option.value) });
           accept(next);
+          if(action === 'recovery') {
+            credential=await writeOwnerAccess(room.state.id,previous=>({...previous,...credential,tabOnly:true}));
+            storeActive(credential);
+          }
           renderManagement();
         }
       });

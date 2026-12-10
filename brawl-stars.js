@@ -145,6 +145,44 @@
     return Number.isFinite(time) ? new Date(time).toLocaleString('es-ES') : '—';
   }
 
+  function summarizeBattles(items, tags, wholeTeam = false) {
+    const wanted = new Set(tags.map(cleanTag));
+    const stats = { games: 0, wins: 0, losses: 0, draws: 0, unknown: 0, stars: 0,
+      modes: new Map(), maps: new Map(), brawlers: new Map() };
+    const tally = (map, key) => {
+      if (key) map.set(key, (map.get(key) || 0) + 1);
+    };
+    for (const battle of mergeBattles(items, Infinity)) {
+      const matchTag = tag => {
+        try { return wanted.has(cleanTag(tag)); } catch { return false; }
+      };
+      const players = battle.participants || battle.teams?.flat() || [];
+      const members = players.filter(player => matchTag(player.tag));
+      if (!members.length) continue;
+      if (wholeTeam && !battle.teams?.some(side => side.length === wanted.size && side.every(player => matchTag(player.tag)))) continue;
+      const outcomes = new Set(battleReports(battle).filter(report => matchTag(report.tag))
+        .map(report => report.result).filter(result => ['victory', 'defeat', 'draw'].includes(result)));
+      const result = outcomes.size === 1 ? outcomes.values().next().value : null;
+      stats.games++;
+      if (result === 'victory') stats.wins++;
+      else if (result === 'defeat') stats.losses++;
+      else if (result === 'draw') stats.draws++;
+      else stats.unknown++;
+      tally(stats.modes, battle.mode);
+      tally(stats.maps, battle.map);
+      if (members.some(player => player.isStarPlayer)) stats.stars++;
+      for (const { brawler } of members) {
+        if (!brawler) continue;
+        const row = stats.brawlers.get(brawler) || { picks: 0, known: 0, wins: 0 };
+        row.picks++;
+        if (result) row.known++;
+        if (result === 'victory') row.wins++;
+        stats.brawlers.set(brawler, row);
+      }
+    }
+    return stats;
+  }
+
   function requireTransport(options) {
     if (typeof options?.request === 'function') return options.request;
     if (root.BrawlConnection) return root.BrawlConnection.request;
@@ -169,5 +207,5 @@
     return battles;
   }
 
-  return { cleanTag, scorePair, seriesResult, normalizeBattleLog, loadPlayer, loadPlayerBattleLog, battleTime, battleKey, battleReports, mergeBattles, formatBattleTime, roster };
+  return { summarizeBattles, cleanTag, scorePair, seriesResult, normalizeBattleLog, loadPlayer, loadPlayerBattleLog, battleTime, battleKey, battleReports, mergeBattles, formatBattleTime, roster };
 });

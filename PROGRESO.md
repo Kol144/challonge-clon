@@ -37,3 +37,7 @@ Normalización y validación separadas en `tournament-data.js`. Las exportacione
 ## Motor, organización y sincronización
 
 Se incorporaron encuentros Free For All con posiciones y empates, cruces multiequipo, acumulación de puntos, simulación y validación de árbitros. Se añadieron desempates, Elo, siembra, grupos configurables, horarios y personalización por torneo. La cola de cambios pendientes usa IndexedDB, conserva propuestas en conflicto y exige revisión y permisos en el servidor. El adaptador de Supabase agrupa las reservas de cuota con la consulta y comparte las respuestas almacenadas. 73 pruebas de Node superadas. Wrangler compila el Worker, pero el entorno no tiene sesión de Cloudflare.
+
+## Preparación de la publicación
+
+La rama de trabajo se subió a GitHub. Node ejecutó 74 pruebas. Chromium verificó el flujo de árbitros contra Node, el Worker local y la versión anterior. Se midió el cuadro de eliminación directa de 8 a 512 participantes. El inventario, las medidas, el alcance por identificador y el procedimiento de reversión están en [CHANGELOG.md](CHANGELOG.md). El servidor público anuncia las capacidades anteriores. Cloudflare y Supabase requieren una sesión de despliegue autorizada.

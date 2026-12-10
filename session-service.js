@@ -24,6 +24,8 @@ function requireCondition(condition, status, message) {
   if (!condition) throw new SessionError(status, message);
 }
 
+function isSecret(value) { return typeof value === 'string' && TOKEN.test(value); }
+
 function hash(token) {
   return createHash('sha256').update(token).digest('hex');
 }
@@ -203,13 +205,14 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
 
   function log(room, actor, action, details = {}) {
     room.audit = [...(room.audit || []).slice(-99), { actor, action, at: now(), ...details }];
+    while(room.audit.length>1 && JSON.stringify(room.audit).length>64000)room.audit.shift();
   }
 
   function manage(room, body) {
     const next = structuredClone(room);
     switch (body.action) {
       case 'recovery':
-        requireCondition(TOKEN.test(body.secret || ''), 400, 'Código de recuperación inválido.');
+        requireCondition(isSecret(body.secret), 400, 'Código de recuperación inválido.');
         next.recoveryHash = hash(body.secret);
         next.ownerExpiresAt = now() + 90 * DAY;
         break;
@@ -318,9 +321,9 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     const room = rooms.get(body.room);
     if (action === 'recover') {
       limitRecovery(address, now(), 10 * 60000, 10, 80);
-      requireCondition(TOKEN.test(body.secret || '') && room?.recoveryHash === hash(body.secret), 403, 'Recuperación no disponible.');
+      requireCondition(isSecret(body.secret) && room?.recoveryHash === hash(body.secret), 403, 'Recuperación no disponible.');
       requireCondition(room.owner !== credential && !room.referees.some(member => member.credential === credential), 400, 'Se necesita una credencial nueva.');
-      requireCondition(TOKEN.test(body.nextSecret || '') && body.secret !== body.nextSecret, 400, 'Se necesita otro código de recuperación.');
+      requireCondition(isSecret(body.nextSecret) && body.secret !== body.nextSecret, 400, 'Se necesita otro código de recuperación.');
       const next = { ...room, owner: credential, recoveryHash: hash(body.nextSecret), ownerExpiresAt: now() + 90 * DAY };
       log(next, 'owner', 'recover');
       return view(store(next));

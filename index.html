@@ -79,7 +79,15 @@
 <dialog id="library-dialog" class="modal-card" aria-labelledby="library-title">
 <h2 id="library-title">Copias, plantillas y papelera</h2>
 <label class="field-label">Importar torneo JSON<input type="file" id="import-json" accept=".json,application/json"></label>
+<label>Conservar torneos en la papelera<select id="trash-retention"><option value="0">Hasta eliminarlos manualmente</option><option value="7">7 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label>
+<button class="menu-item" id="empty-trash" type="button">Vaciar papelera</button>
 <div id="library-entries"></div><form method="dialog"><button class="menu-item">Cerrar</button></form></dialog>
+<dialog id="duplicate-dialog" class="modal-card" aria-labelledby="duplicate-title"><h2 id="duplicate-title">Duplicar torneo</h2>
+<form method="dialog"><label>Nombre<input name="name" maxlength="48" required></label>
+<label><input name="teams" type="checkbox" checked> Equipos</label><label><input name="rules" type="checkbox" checked> Configuración</label>
+<label><input name="format" type="checkbox" checked> Formato</label><label><input name="theme" type="checkbox" checked> Personalización</label>
+<label><input name="times" type="checkbox" checked> Horarios</label><label><input name="results" type="checkbox" checked> Resultados</label>
+<button class="primary" value="copy">Crear copia</button><button class="menu-item" value="cancel" formnovalidate>Cancelar</button></form></dialog>
 <script src="./team-import.js"></script><script src="./brawl-connection.js"></script><script src="./brawl-stars.js"></script><script src="./free-for-all.js"></script><script src="./competition-rules.js"></script><script src="./tournament-bracket.js"></script>
 <script src="./sessions-config.js"></script>
 <script src="./tournament-sessions.js"></script>

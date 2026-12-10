@@ -1099,9 +1099,12 @@
     }
     const teams = new Map(tournament.teams.map(team => [team.id, team]));
     const champion = championOf(tournament);
-    const { rounds: visibleRounds, edges, treeStart } = bracketLayout(tournament);
+    const windowed = ['roundrobin','groups'].includes(format) && rounds.reduce((sum,r)=>sum+r.matches.length,0)>1024;
+    const start = windowed ? Math.min(rounds.length-1,area.roundOffset || 0) : 0;
+    const { rounds: visibleRounds, edges, treeStart } = windowed ? { rounds:[rounds[start]],edges:[],treeStart:-1 } : bracketLayout(tournament);
     const compact = format === 'knockout' && options.compact;
-    const columns = visibleRounds.map((round, roundIndex) => {
+    const columns = visibleRounds.map((round, index) => {
+      const roundIndex = start+index;
       const inTree = treeStart >= 0 && roundIndex >= treeStart && !round.isBronze;
       const step = inTree ? rounds[treeStart].matches.length / round.matches.length : 1;
       const cards = round.matches.map((match, matchIndex) => {
@@ -1143,14 +1146,41 @@
         : null;
       const advanceButton = advanceText ? '<button type="button" class="advance-round" data-advance-round="' + roundIndex + '">' + escape(advanceText) + '</button>' : '';
       const spacing = inTree ? ' round-tree" style="--round-step:' + step : '';
-      return '<section class="round' + spacing + '"><h3>' + escape(round.name) + '</h3>' + cards + advanceButton + '</section>';
-    }).join('');
+      return '<section class="round' + spacing + '"><h3>' + escape(round.name) + '</h3>' +
+        (round.pairingNote ? '<p>' + escape(round.pairingNote) + '</p>' : '') + cards + advanceButton + '</section>';
+    });
     const gridMarkup = '<div class="bracket-grid' + (treeStart >= 0 ? ' bracket-grid-tree' : '') +
-      '" style="grid-template-columns:repeat(' + visibleRounds.length + ',var(--match-width))">' + columns + '</div>';
+      '" style="grid-template-columns:repeat(' + visibleRounds.length + ',var(--match-width))">' + columns.join('') + '</div>';
     const trophy = champion ? '<div class="champion' + (options.animation?.champion ? ' champion-reveal' : '') +
       '"><span class="eyebrow">CAMPEÓN</span><strong>' + escape(champion.name) + '</strong></div>' : '';
-    area.innerHTML = compact ? '<div class="bracket-overview">' + gridMarkup + trophy + '</div>' : gridMarkup + trophy;
-    const grid = area.querySelector('.bracket-grid');
+    const layoutKey = [compact,treeStart,windowed,start,columns.length,trophy].join('|');
+    let grid = area.querySelector('.bracket-grid');
+    if (grid && area.layoutKey === layoutKey) {
+      const current = grid.querySelectorAll('section.round');
+      columns.forEach((markup,index) => {
+        if (area.columnMarkup[index] === markup) return;
+        const template = document.createElement('template'); template.innerHTML = markup;
+        const replacement = template.content.firstElementChild, section = current[index];
+        // Preserve the actual DOM and keyboard focus for unchanged matches in this round.
+        const old = new Map([...section.querySelectorAll('[data-match-id]')].map(card => [card.dataset.matchId,card]));
+        for (const card of replacement.querySelectorAll('[data-match-id]')) {
+          const previous=old.get(card.dataset.matchId);
+          if(previous?.isEqualNode(card))card.replaceWith(previous);
+        }
+        section.replaceWith(replacement);
+      });
+    } else {
+      area.innerHTML = compact ? '<div class="bracket-overview">' + gridMarkup + trophy + '</div>' : gridMarkup + trophy;
+      if (windowed) {
+        const label=document.createElement('label'), picker=document.createElement('select');
+        label.textContent='Mostrar ronda '; picker.className='name-input';
+        rounds.forEach((round,index)=>picker.add(new Option(round.name,String(index),false,index===start)));
+        picker.onchange=()=>{area.roundOffset=Number(picker.value);render(tournament,area,options);};
+        label.append(picker);area.prepend(label);
+      }
+      grid = area.querySelector('.bracket-grid');
+    }
+    area.layoutKey=layoutKey;area.columnMarkup=columns;
     const svgNS = 'http://www.w3.org/2000/svg';
     const cards = new Map([...grid.querySelectorAll('[data-match-id]')].map(node => [node.dataset.matchId, node]));
     if (edges.some(edge => edge.span > 1)) grid.classList.add('bracket-grid-detours');

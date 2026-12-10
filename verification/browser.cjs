@@ -289,7 +289,7 @@ async function sharedFeatures(browser) {
   const referee = admin.locator('.session-member').filter({ hasText: 'Dani' });
   await visible(admin.locator('.session-member strong').getByText(legacy ? 'Árbitro' : 'Árbitro 2', { exact: true }));
   const id = await referee.locator('option').first().getAttribute('value');
-  await referee.locator('select').selectOption(id);
+  await referee.getByLabel('Enfrentamientos asignados').selectOption(id);
   await referee.getByRole('button', { name: 'Guardar asignaciones' }).click();
   await visible(ref.getByText('Asignado a ti', { exact: true }), 10000);
   await admin.locator('#sessions-dialog [data-close-session]').click();

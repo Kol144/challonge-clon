@@ -43,3 +43,16 @@ test('usa el nombre del estelar solo cuando identifica a un único participante'
   assert.equal(ambiguous[0].participants.every(player=>!player.isStarPlayer),true);
 });
 
+
+test('calcula victorias desde resultados conocidos y separa una alineación completa', () => {
+  const { summarizeBattles } = require('./brawl-stars');
+  const games = [
+    { battleTime: '20250712T074400.000Z', teams: [[{ tag: '#P2', brawler: 'Colt' }, { tag: '#P8' }], [{ tag: '#Q2' }]], playerTag: '#P2', result: 'victory', map: 'Mapa' },
+    { battleTime: '20250712T074500.000Z', participants: [{ tag: '#P2', brawler: 'Colt' }], playerTag: '#P2' }
+  ];
+  const player = summarizeBattles(games, ['#P2']);
+  assert.equal(player.wins, 1);
+  assert.equal(player.unknown, 1);
+  assert.deepEqual(player.brawlers.get('Colt'), { picks: 2, known: 1, wins: 1 });
+  assert.equal(summarizeBattles(games, ['#P2', '#P8'], true).games, 1);
+});

@@ -30,7 +30,40 @@ const { createSiteServer } = require('../server');
     }
     await page.reload();
     assert.ok(await page.getByRole('heading',{ name:'Copa sin conexión' }).isVisible());
+    async function menu(name) {
+      await page.locator('#open-menu').click();
+      await page.locator('#menu').getByRole('button', { name: new RegExp(name, 'i') }).click();
+    }
+    await page.getByRole('button', { name:/Abrir Copa sin conexión/ }).click();
+    await menu('Equipos');
+    for (const name of ['Rojo', 'Azul', 'Verde']) {
+      await page.locator('#add-team').click();
+      await page.locator('#team-name').fill(name);
+      await page.locator('#team-form [type=submit]').click();
+      await page.locator('#team-modal').waitFor({state:'hidden'});
+    }
+    await menu('Opciones del torneo');
+    await page.locator('#tournament-format').selectOption('ffa');
+    await page.getByRole('button', { name:'Guardar reglas', exact:true }).click();
+    await page.locator('[data-view=bracket]').click();
+    const standings = page.locator('#bracket-area [data-heat] input');
+    for (let i=0;i<3;i++) await standings.nth(i).fill(String(i+1));
+    await page.getByRole('button', { name:'Guardar posiciones' }).click();
+    await menu('Opciones del torneo');
+    await page.getByRole('button', { name:'Duplicar torneo', exact:true }).click();
+    await page.getByRole('button', { name:'Crear copia', exact:true }).click();
+    await page.locator('#toast').filter({ hasText:'Duplicado en Mis torneos' }).waitFor();
+    await page.reload();
+    await page.getByRole('heading', { name:/Copa sin conexión · copia/ }).waitFor();
+    await page.getByRole('button', { name:'Eliminar Copa sin conexión · copia', exact:true }).click();
+    await page.locator('#confirm-delete').click();
+    await page.getByRole('heading', { name:/Copa sin conexión · copia/ }).waitFor({state:'detached'});
+    await page.locator('#open-library').click();
+    await page.locator('#library-dialog').getByRole('button',{name:'Restaurar',exact:true}).click();
+    await page.locator('#library-dialog').getByRole('button',{name:'Cerrar',exact:true}).click();
+    await page.getByRole('heading',{ name:/Copa sin conexión · copia/ }).waitFor();
     assert.deepEqual(errors, []);
+    console.log('Chromium sin red: Free For All, duplicación y restauración probados.');
     console.log('Chromium sin red: recarga controlada, torneo persistido, CSV/XLS/XLSX/ODS locales y cero excepciones.');
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

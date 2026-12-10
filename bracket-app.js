@@ -369,6 +369,31 @@ function rankedName(...values) {
   }
   return null;
 }
+function brawlSummary(title, stats) {
+  if (!stats.games) return '';
+  const rate = (wins, total) => total ? new Intl.NumberFormat('es', { style: 'percent', maximumFractionDigits: 1 }).format(wins / total) : 'Sin datos';
+  const display = map => [...map].sort((a, b) => b[1] - a[1]).slice(0, 5)
+    .map(([name, count]) => escapeHtml(name) + ' (' + count + ')').join(', ') || 'Sin datos';
+  const brawlers = [...stats.brawlers].sort((a, b) => b[1].picks - a[1].picks).slice(0, 8)
+    .map(([name, row]) => '<li>' + escapeHtml(name) + ' · ' + row.picks + ' usos · ' + rate(row.wins, row.known) + ' victorias</li>').join('');
+  return '<details class="options-form"><summary>' + escapeHtml(title) + '</summary>' +
+    '<p>Muestra de ' + stats.games + ' partidas. ' + stats.unknown + ' con resultado sin confirmar.</p>' +
+    '<p>Victorias: ' + rate(stats.wins, stats.games - stats.unknown) + ' · ' + stats.wins + ' ganadas, ' +
+    stats.losses + ' perdidas, ' + stats.draws + ' empatadas · Estelares registrados: ' + stats.stars + '</p>' +
+    '<p>Modos: ' + display(stats.modes) + '</p><p>Mapas: ' + display(stats.maps) + '</p>' +
+    (brawlers ? '<ul>' + brawlers + '</ul>' : '') + '</details>';
+}
+function tournamentBrawlSummaries(t, battles) {
+  const valid = team => (team.playerTags || []).map(normalizedPlayerTag).filter(Boolean);
+  return t.teams.map(team => {
+    const tags = valid(team);
+    const lines = tags.map(tag => {
+      const index = team.playerTags.findIndex(value => normalizedPlayerTag(value) === tag);
+      return brawlSummary(team.players?.[index] || '#' + tag, BrawlStarsData.summarizeBattles(battles,[tag]));
+    }).join('');
+    return brawlSummary(team.name + ' · equipo completo', BrawlStarsData.summarizeBattles(battles,tags,true)) + lines;
+  }).join('');
+}
 async function loadSearchedPlayer(root,rawTag){const requestId=++playerSearchRequestId,status=root.querySelector('#player-lookup-status'),result=root.querySelector('#player-lookup-result');status.className='player-lookup-status checking';status.textContent='Consultando el perfil y el historial…';result.innerHTML='';let tag;try{tag='#'+BrawlStarsData.cleanTag(rawTag)}catch(error){status.className='player-lookup-status invalid';status.textContent=error.message;return}const options={};try{const [profileResult,battleResult]=await Promise.allSettled([BrawlStarsData.loadPlayer(tag,options),BrawlStarsData.loadPlayerBattleLog(tag,options)]);if(requestId!==playerSearchRequestId||!root.isConnected||currentPage!=='player-search')return;if(profileResult.status==='rejected')throw profileResult.reason;const profile=profileResult.value,battles=battleResult.status==='fulfilled'?battleResult.value.slice().sort((a,b)=>String(b.battleTime||'').localeCompare(String(a.battleTime||''))).slice(0,3):[],profileIconId=/^\d{1,12}$/.test(String(profile.icon?.id)) ? String(profile.icon.id) : null;
 if (profileIconId) playerProfileIconCache.set(normalizedPlayerTag(tag), profileIconId);
 if(!portraitFilesPromise)portraitFilesPromise=fetch('./assets/brawlers.json').then(response=>{if(!response.ok)throw new Error('No se pudieron cargar los retratos.');return response.json()});if(!portraitFileIndex)portraitFileIndex=await portraitFilesPromise;if(requestId!==playerSearchRequestId||!root.isConnected||currentPage!=='player-search')return;const ranked = profile.ranked || profile.rankedStats || {};
@@ -377,7 +402,7 @@ const currentRank = rankedName(profile.rankedRankName, ranked.current, ranked.cu
 const highestRank = rankedName(profile.highestAllTimeRankedRankName, ranked.highestAllTime,
   ranked.highest, ranked.highestTier, ranked.peakTier, profile.highestRankedRankName,
   profile.rankedHighestRankName, profile.rankedPeakRankName, profile.highestRankedTierName);
-const unavailable='No disponible en la respuesta de la API',profilePhoto=profileIconId?`<img class="player-profile-large" src="https://cdn.brawlify.com/profile-icons/regular/${profileIconId}.png" alt="Retrato de ${escapeHtml(profile.name)}">`:'<div class="player-profile-large player-profile-placeholder">♟</div>',metric=(label,value)=>`<article class="player-stat"><span>${label}</span><strong>${escapeHtml(value===undefined||value===null||value===''?unavailable:String(value))}</strong></article>`,taggedBattles=battles.map(battle=>({...battle,playerTag:tag})),recentHtml=battles.length?renderPlayerRecentHistory({...active(),apiBattles:taggedBattles},tag,profile.name):'<div class="empty-state"><strong>Sin partidas recientes disponibles</strong>El historial de Brawl Stars no devolvió partidas para este tag.</div>';result.innerHTML=`<section class="searched-player-profile"><header class="searched-player-heading">${profilePhoto}<div><div class="eyebrow">PERFIL DE JUGADOR</div><h2>${escapeHtml(profile.name)}</h2><span>${escapeHtml(profile.tag||tag)}</span></div></header><div class="player-stats-grid">${metric('Copas actuales',profile.trophies)}${metric('Récord de copas',profile.highestTrophies)}${metric('Competitivo actual',currentRank)}${metric('Mejor rango histórico',highestRank || 'Sin datos')}</div></section><section class="searched-player-battles"><div class="view-heading"><div><div class="eyebrow">HISTORIAL</div><h2>3 partidas recientes</h2><p>Jugadores, perfiles, brawlers, estelar y modo de juego.</p></div></div>${battleResult.status==='rejected'?`<div class="empty-state"><strong>No se pudo cargar el historial</strong>${escapeHtml(battleResult.reason.message||'La API no devolvió las partidas.')}</div>`:recentHtml}</section>`;refreshResultLabels(result);status.className='player-lookup-status valid';status.textContent=profile.cachedAt?'Copia local del '+new Date(profile.cachedAt).toLocaleString()+' · '+profile.name:`Perfil cargado · ${profile.name}`}catch(error){if(requestId!==playerSearchRequestId||currentPage!=='player-search')return;status.className='player-lookup-status invalid';status.textContent=error.status===404?'No se encontró ningún jugador con ese tag.':error.status===401||error.status===403?'La API rechazó el token o la IP desde la que se conecta.':error.message||'No se pudo cargar el perfil.'}}function renderGroupStandings(tournament) {
+const unavailable='No disponible en la respuesta de la API',profilePhoto=profileIconId?`<img class="player-profile-large" src="https://cdn.brawlify.com/profile-icons/regular/${profileIconId}.png" alt="Retrato de ${escapeHtml(profile.name)}">`:'<div class="player-profile-large player-profile-placeholder">♟</div>',metric=(label,value)=>`<article class="player-stat"><span>${label}</span><strong>${escapeHtml(value===undefined||value===null||value===''?unavailable:String(value))}</strong></article>`,sample=battleResult.status==='fulfilled'?battleResult.value.map(battle=>({...battle,playerTag:tag})):[],taggedBattles=battles.map(battle=>({...battle,playerTag:tag})),recentHtml=battles.length?renderPlayerRecentHistory({...active(),apiBattles:taggedBattles},tag,profile.name):'<div class="empty-state"><strong>Sin partidas recientes disponibles</strong>El historial de Brawl Stars no devolvió partidas para este tag.</div>';result.innerHTML=`<section class="searched-player-profile"><header class="searched-player-heading">${profilePhoto}<div><div class="eyebrow">PERFIL DE JUGADOR</div><h2>${escapeHtml(profile.name)}</h2><span>${escapeHtml(profile.tag||tag)}</span></div></header><div class="player-stats-grid">${metric('Copas actuales',profile.trophies)}${metric('Récord de copas',profile.highestTrophies)}${metric('Competitivo actual',currentRank)}${metric('Mejor rango histórico',highestRank || 'Sin datos')}</div></section><section class="searched-player-battles"><div class="view-heading"><div><div class="eyebrow">HISTORIAL</div><h2>3 partidas recientes</h2><p>Jugadores, perfiles, brawlers, estelar y modo de juego.</p></div></div>${battleResult.status==='rejected'?`<div class="empty-state"><strong>No se pudo cargar el historial</strong>${escapeHtml(battleResult.reason.message||'La API no devolvió las partidas.')}</div>`:recentHtml}</section>`;refreshResultLabels(result);result.insertAdjacentHTML('beforeend',brawlSummary('Estadísticas del historial disponible',BrawlStarsData.summarizeBattles(sample,[tag])));status.className='player-lookup-status valid';status.textContent=profile.cachedAt?'Copia local del '+new Date(profile.cachedAt).toLocaleString()+' · '+profile.name:`Perfil cargado · ${profile.name}`}catch(error){if(requestId!==playerSearchRequestId||currentPage!=='player-search')return;status.className='player-lookup-status invalid';status.textContent=error.status===404?'No se encontró ningún jugador con ese tag.':error.status===401||error.status===403?'La API rechazó el token o la IP desde la que se conecta.':error.message||'No se pudo cargar el perfil.'}}function renderGroupStandings(tournament) {
   if (!tournament.groups?.length) return '';
   const groupStage = {
     ...tournament,
@@ -432,6 +457,7 @@ function renderPage(page){bracketHeadingObserver?.disconnect();$('#bracket-area'
 const zoomControls=document.createElement('div');zoomControls.className='zoom-controls';
 zoomControls.innerHTML='<button type="button" class="menu-item" data-zoom="out" aria-label="Reducir bracket">−</button><button type="button" class="menu-item" data-zoom="in" aria-label="Ampliar bracket">+</button><button type="button" class="menu-item" data-zoom="fit">Ajustar</button>';
 root.querySelector('.bracket-view-actions').append(zoomControls);
+if(root.querySelector('#bracket-area').addEventListener)bracketGestures(root.querySelector('#bracket-area'));
 zoomControls.onclick = event => {
   const action = event.target.dataset.zoom;
   const content = bracketContent($('#bracket-area'));
@@ -473,7 +499,7 @@ if (isKnockout(t) && typeof ResizeObserver === 'function') {
   bracketHeadingObserver.observe(screen.querySelector('.view-heading'));
 }
 return}if(page==='standings'){const rows=TournamentExport.standings(t),selectedTeam=t.teams.find(team=>team.id===selectedStandingsTeamId);let teamDetails='';if(selectedTeam){const members=(selectedTeam.players||[]).map((name,index)=>({name,tag:selectedTeam.playerTags?.[index]||''})),selectedMember=members.find(member=>normalizedPlayerTag(member.tag)===normalizedPlayerTag(selectedRecentPlayerTag));teamDetails=`<section class="standings-team-detail"><div class="standings-team-detail-head"><div><div class="eyebrow">INTEGRANTES</div><h2>${escapeHtml(selectedTeam.name)}</h2></div><button type="button" class="close-menu" data-close-standings-detail aria-label="Cerrar integrantes">×</button></div><div class="standings-roster">${members.length?members.map(member=>`<article class="standings-player">${renderStandingsPlayerAvatar(member)}<div class="standings-player-info"><strong>${escapeHtml(member.name)}</strong><small>${member.tag?escapeHtml(member.tag):'Sin tag registrado'}</small></div><button type="button" class="recent-player-button" data-player-recent="${escapeHtml(member.tag)}" ${member.tag?'':'disabled'}>Partidas recientes</button></article>`).join(''):'<p class="match-no-players">Este equipo aún no tiene integrantes registrados.</p>'}</div>${selectedRecentPlayerTag?renderPlayerRecentHistory(t,selectedRecentPlayerTag,selectedMember?.name):''}</section>`}root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>Clasificación general</h1><p>Pulsa un equipo para consultar sus integrantes.</p></div></div>${rows.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>#</th><th>Equipo</th><th>Victorias</th><th>Derrotas</th><th>Puntos</th><th>Estado</th></tr></thead><tbody>${rows.map((team,i)=>`<tr><td class="rank">${String(team.position).padStart(2,'0')}</td><td><button type="button" class="standings-team-link" data-team-members="${escapeHtml(team.id)}">${escapeHtml(team.name)}<small>VER INTEGRANTES ↗</small></button></td><td>${team.won}</td><td>${team.lost}</td><td><strong>${team.points||0}</strong></td><td>${escapeHtml(team.status)}</td></tr>`).join('')}</tbody></table></div>${teamDetails}`:`<div class="empty-state"><strong>Aún no hay clasificación</strong>Añade equipos al torneo para empezar a seguir sus resultados.</div>`}${renderGroupStandings(t)}`;root.querySelector('.view-heading')?.append(exportControls(t));refreshResultLabels(root);if(selectedTeam)void loadStandingsPlayerAvatars(root);root.querySelectorAll('[data-team-members]').forEach(button=>button.addEventListener('click',()=>{const teamId=button.dataset.teamMembers;if(selectedStandingsTeamId===teamId){closeStandingsTeam(root);return}selectedStandingsTeamId=teamId;selectedRecentPlayerTag='';renderPage('standings')}));root.querySelectorAll('[data-player-recent]:not([disabled])').forEach(button=>button.addEventListener('click',()=>{selectedRecentPlayerTag=button.dataset.playerRecent;renderPage('standings');void pollTrackedPlayers(t)}));root.querySelector('[data-close-standings-detail]')?.addEventListener('click',()=>closeStandingsTeam(root));return}if(page==='options'){renderTournamentOptions(t,root);return}
-if(page==='recent'){const battles=(t.apiBattles||[]);root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>Partidas recientes</h1><p>Historial detectado en las cuentas con tag registrado.</p></div></div>${t.trackingError?`<div class="empty-state"><strong>No se pudo consultar la API</strong>${escapeHtml(t.trackingError)}</div>`:''}${battles.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>Fecha</th><th>Jugador seguido</th><th>Modo</th><th>Mapa</th><th>Resultado</th><th>Participantes</th></tr></thead><tbody>${battles.map(b=>`<tr><td>${escapeHtml(BrawlStarsData.formatBattleTime(b.battleTime))}</td><td>${escapeHtml(BrawlStarsData.battleReports(b).map(report=>report.tag).join(', ')||'—')}</td><td>${escapeHtml(b.mode||'—')}</td><td>${escapeHtml(b.map||'—')}</td><td>${escapeHtml(BrawlStarsData.battleReports(b).filter(report=>report.result).map(report=>report.tag+': '+({victory:'Victoria',defeat:'Derrota',draw:'Empate'}[report.result]||report.result)).join(' · ')||'—')}</td><td>${escapeHtml((b.participants||[]).map(p=>`${p.name||'—'}${p.brawler?` (${p.brawler})`:''}`).join(', ')||'—')}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state"><strong>${t.trackingEnabled?'Esperando partidas':'Seguimiento aún no iniciado'}</strong>Inicia el torneo y activa el seguimiento en la ficha de un cruce.</div>`}`;return}const config={teams:['Equipos','Gestiona los equipos que participan en el torneo.','♟'],recent:['Partidas recientes','Sigue los últimos resultados de tu torneo.','◷'],options:['Opciones del torneo','Personaliza la configuración de tu competición.','⚙']}[page];root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>${config[0]}</h1><p>${config[1]}</p></div>${page==='teams'?'<div class="team-page-actions"><button class="menu-item" id="open-team-import" type="button">Importar equipos</button><button class="primary" id="add-team">＋ Añadir equipo</button></div>':''}</div>${page==='teams'?'<section id="team-import-panel" class="hidden"></section><details class="options-form" id="team-tag-check"></details>':''}${page==='teams'&&t.teams.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>#</th><th>Equipo</th><th>Jugadores · tag</th><th>Victorias</th><th>Derrotas</th><th>Acciones</th></tr></thead><tbody>${t.teams.map((x,i)=>`<tr><td class="rank">${String(i+1).padStart(2,'0')}</td><td><strong>${escapeHtml(x.name)}</strong></td><td>${(x.players||[]).map((player,j)=>`${escapeHtml(player)}${x.playerTags?.[j]?` <small>${escapeHtml(x.playerTags[j])}</small>`:''}`).join('<br>')}</td><td>${x.wins||0}</td><td>${x.losses||0}</td><td class="team-actions"><button class="team-edit-btn" type="button" data-edit-team="${escapeHtml(x.id)}">Editar</button>${canRebuildBracket(t)?`<button class="team-edit-btn" type="button" data-remove-team="${escapeHtml(x.id)}">Quitar</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state"><strong>${page==='teams'?'Aún no hay equipos':page==='recent'?'Todavía no hay partidas':'En preparación'}</strong>${page==='teams'?'Añade participantes para poner en marcha el torneo.':'Los resultados aparecerán aquí cuando empiecen las partidas.'}</div>`}`;if(page==='teams'){mountTagCheck();mountTeamImport(t)}$('#add-team')?.addEventListener('click',addTeam);$$('[data-edit-team]').forEach(button=>button.addEventListener('click',()=>{const team=t.teams.find(item=>item.id===button.dataset.editTeam);if(team)openTeamModal(team)}));$$('[data-remove-team]').forEach(button=>button.onclick=()=>removeTeam(t,button.dataset.removeTeam))}
+if(page==='recent'){const battles=(t.apiBattles||[]);root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>Partidas recientes</h1><p>Historial detectado en las cuentas con tag registrado.</p></div></div>${t.trackingError?`<div class="empty-state"><strong>No se pudo consultar la API</strong>${escapeHtml(t.trackingError)}</div>`:''}${battles.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>Fecha</th><th>Jugador seguido</th><th>Modo</th><th>Mapa</th><th>Resultado</th><th>Participantes</th></tr></thead><tbody>${battles.map(b=>`<tr><td>${escapeHtml(BrawlStarsData.formatBattleTime(b.battleTime))}</td><td>${escapeHtml(BrawlStarsData.battleReports(b).map(report=>report.tag).join(', ')||'—')}</td><td>${escapeHtml(b.mode||'—')}</td><td>${escapeHtml(b.map||'—')}</td><td>${escapeHtml(BrawlStarsData.battleReports(b).filter(report=>report.result).map(report=>report.tag+': '+({victory:'Victoria',defeat:'Derrota',draw:'Empate'}[report.result]||report.result)).join(' · ')||'—')}</td><td>${escapeHtml((b.participants||[]).map(p=>`${p.name||'—'}${p.brawler?` (${p.brawler})`:''}`).join(', ')||'—')}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state"><strong>${t.trackingEnabled?'Esperando partidas':'Seguimiento aún no iniciado'}</strong>Inicia el torneo y activa el seguimiento en la ficha de un cruce.</div>`}${battles.length?tournamentBrawlSummaries(t,battles):''}`;return}const config={teams:['Equipos','Gestiona los equipos que participan en el torneo.','♟'],recent:['Partidas recientes','Sigue los últimos resultados de tu torneo.','◷'],options:['Opciones del torneo','Personaliza la configuración de tu competición.','⚙']}[page];root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>${config[0]}</h1><p>${config[1]}</p></div>${page==='teams'?'<div class="team-page-actions"><button class="menu-item" id="open-team-import" type="button">Importar equipos</button><button class="primary" id="add-team">＋ Añadir equipo</button></div>':''}</div>${page==='teams'?'<section id="team-import-panel" class="hidden"></section><details class="options-form" id="team-tag-check"></details>':''}${page==='teams'&&t.teams.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>#</th><th>Equipo</th><th>Jugadores · tag</th><th>Victorias</th><th>Derrotas</th><th>Acciones</th></tr></thead><tbody>${t.teams.map((x,i)=>`<tr><td class="rank">${String(i+1).padStart(2,'0')}</td><td><strong>${escapeHtml(x.name)}</strong></td><td>${(x.players||[]).map((player,j)=>`${escapeHtml(player)}${x.playerTags?.[j]?` <small>${escapeHtml(x.playerTags[j])}</small>`:''}`).join('<br>')}</td><td>${x.wins||0}</td><td>${x.losses||0}</td><td class="team-actions"><button class="team-edit-btn" type="button" data-edit-team="${escapeHtml(x.id)}">Editar</button>${canRebuildBracket(t)?`<button class="team-edit-btn" type="button" data-remove-team="${escapeHtml(x.id)}">Quitar</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state"><strong>${page==='teams'?'Aún no hay equipos':page==='recent'?'Todavía no hay partidas':'En preparación'}</strong>${page==='teams'?'Añade participantes para poner en marcha el torneo.':'Los resultados aparecerán aquí cuando empiecen las partidas.'}</div>`}`;if(page==='teams'){mountTagCheck();mountTeamImport(t)}$('#add-team')?.addEventListener('click',addTeam);$$('[data-edit-team]').forEach(button=>button.addEventListener('click',()=>{const team=t.teams.find(item=>item.id===button.dataset.editTeam);if(team)openTeamModal(team)}));$$('[data-remove-team]').forEach(button=>button.onclick=()=>removeTeam(t,button.dataset.removeTeam))}
 function renderTournamentOptions(t, root) {
   const scoring = TournamentBracket.normalizeScoring(t.scoring);
   const format = TournamentBracket.normalizeFormat(t.format);
@@ -539,15 +565,7 @@ function renderTournamentOptions(t, root) {
   for (const [label, action] of [
     ['Exportar torneo JSON', () => TournamentExport.download('torneo.json', TournamentLibrary.encode(t), 'application/json')],
     ['Guardar copia de seguridad', async () => { await TournamentLibrary.checkpoint(t); toast('Copia guardada'); }],
-    ['Duplicar torneo', async () => {
-      const copy = TournamentData.portable(t);
-      if (!confirm('¿Copiar también los resultados? Cancelar genera cruces nuevos.')) {
-        copy.rounds=[]; copy.apiBattles=[]; copy.trackingEnabled=false; copy.startedAt=null;
-        TournamentBracket.prepareRounds(copy);
-      }
-      copy.name = (t.name.slice(0,39) + ' · copia');
-      await importTournament(copy); toast('Duplicado en Mis torneos');
-    }],
+    ['Duplicar torneo', () => duplicateTournament(t)],
     ['Guardar como plantilla', async () => {
       const name = prompt('Nombre de la plantilla',t.name)?.trim().slice(0,48);
       if (!name) return;
@@ -560,7 +578,7 @@ function renderTournamentOptions(t, root) {
     collection.append(button);
   }
   root.append(collection);
-  TournamentOptions.mount(t,root,{save,escape:escapeHtml,redraw:()=>renderPage('options'),toast,editable:()=>active()===t && canEditTournament()});
+  if(t!==sharedTournament || sessions.room.controlsVersion) TournamentOptions.mount(t,root,{save,escape:escapeHtml,redraw:()=>renderPage('options'),toast,editable:()=>active()===t && canEditTournament()});
   $('#rename-form').onsubmit = event => {
     event.preventDefault();
     const name = $('#rename-name').value.trim();
@@ -625,6 +643,38 @@ function renderTournamentOptions(t, root) {
   });
 }
 
+function duplicateTournament(t) {
+  const dialog=$('#duplicate-dialog'), form=dialog.querySelector('form'),fields=form.elements;
+  form.reset();fields.namedItem('name').value=t.name.slice(0,39)+' · copia';dialog.returnValue='';
+  const update=()=>{
+    fields.results.disabled=!fields.teams.checked || !fields.format.checked || !fields.rules.checked;
+    fields.times.disabled=!fields.teams.checked || !fields.format.checked;
+  };
+  form.onchange=update;update();
+  dialog.onclose=async ()=>{
+    if(dialog.returnValue!=='copy')return;
+    try {
+      const copy=TournamentData.portable(t);
+      copy.name=fields.namedItem('name').value.trim();copy.trackingEnabled=false;copy.startedAt=null;
+      if(!fields.theme.checked)delete copy.theme;
+      if(!fields.rules.checked){delete copy.rules;delete copy.scoring;delete copy.pairing;delete copy.ffa;}
+      if(!fields.format.checked)copy.format='knockout';
+      if(!fields.teams.checked)copy.teams=[];
+      if(fields.results.disabled || !fields.results.checked){
+        const previous=copy.rounds;
+        copy.apiBattles=[];TournamentBracket.prepareRounds(copy);
+        if(fields.times.checked && !fields.times.disabled) {
+          const pairKey=m=>JSON.stringify([...m.teamIds].sort());
+          const times=new Map(previous.flatMap(r=>r.matches.filter(m=>m.schedule).map(m=>[pairKey(m),m.schedule])));
+          copy.rounds.forEach(r=>r.matches.forEach(m=>{if(times.has(pairKey(m)))m.schedule=times.get(pairKey(m));}));
+        }
+      } else if(!fields.times.checked)copy.rounds.forEach(r=>r.matches.forEach(m=>delete m.schedule));
+      await importTournament(copy);toast('Duplicado en Mis torneos');
+    }catch(error){toast(error.message);}
+  };
+  dialog.showModal();
+}
+
 async function importTournament(data, restore = false) {
   const original = restore && tournaments.find(item => item.id === data.id);
   if (original) {
@@ -646,6 +696,9 @@ async function importTournament(data, restore = false) {
 
 async function libraryEntries() {
   const root = $('#library-entries');
+  const days=Number(readStored('bracket-trash-days').value) || 0;
+  $('#trash-retention').value=String(days);
+  if([7,30,90].includes(days))await TournamentLibrary.dropTrash(Date.now()-days*86400000);
   const records = (await TournamentLibrary.entries()).sort((a,b) => b.at - a.at);
   root.replaceChildren();
   for (const entry of records) {
@@ -665,12 +718,33 @@ async function libraryEntries() {
         await libraryEntries();
       }
     });
+    if(entry.kind==='template')button('Editar plantilla',async()=>{
+      const name=prompt('Nombre de la plantilla',entry.data.name)?.trim().slice(0,48);
+      if(!name)return;
+      const sourceId=prompt('Copia las reglas de un torneo indicando su número, o deja vacío para conservarlas.\n'+
+        tournaments.map((t,i)=>(i+1)+'. '+t.name).join('\n'),'');
+      if(sourceId===null)return;
+      const source=sourceId.trim()?tournaments[Number(sourceId)-1]:entry.data;
+      if(!source)throw new Error('Elige un torneo de la lista.');
+      entry.data=TournamentData.portable({...source,id:entry.data.id,name,teams:[],rounds:[],groups:[],apiBattles:[],trackingEnabled:false,startedAt:null});
+      await TournamentLibrary.update(entry);await libraryEntries();
+    });
     button('Eliminar definitivamente', async () => {
       if (confirm('¿Eliminar esta entrada definitivamente?')) { await TournamentLibrary.remove(entry.key); await libraryEntries(); }
     });
     root.append(line);
   }
 }
+$('#trash-retention').onchange=event=>{
+  const days=Number(event.target.value);
+  if(days && !confirm('¿Eliminar definitivamente las entradas de la papelera que superen '+days+' días?')){libraryEntries().catch(error=>toast(error.message));return;}
+  if(!writeStored('bracket-trash-days',days))return toast('No se pudo guardar la preferencia.');
+  libraryEntries().catch(error=>toast(error.message));
+};
+$('#empty-trash').onclick=async()=>{
+  if(!confirm('¿Eliminar definitivamente todos los torneos de la papelera?'))return;
+  try{await TournamentLibrary.dropTrash(Date.now());await libraryEntries();}catch(error){toast(error.message);}
+};
 $('#open-library').onclick = () => { $('#library-dialog').showModal(); libraryEntries().catch(error=>toast(error.message)); };
 $('#import-json').onchange = async event => {
   const file = event.target.files[0]; if (!file) return;
@@ -920,6 +994,34 @@ function applyBracketZoom() {
   area.drawConnections?.();
 }
 
+function bracketGestures(area) {
+  function zoomAt(x,y,ratio) {
+    const content=bracketContent(area);
+    if(!content)return;
+    const old=Number(content.style.zoom)||1, next=Math.min(2,Math.max(.1,old*ratio));
+    const box=area.getBoundingClientRect(), left=x-box.left, top=y-box.top;
+    const targetX=(area.scrollLeft+left)*next/old-left, targetY=(area.scrollTop+top)*next/old-top;
+    bracketZoom=next;applyBracketZoom();area.scrollTo(targetX,targetY);
+  }
+  area.addEventListener('wheel',event=>{
+    if(!event.ctrlKey && !event.metaKey)return;
+    event.preventDefault();zoomAt(event.clientX,event.clientY,Math.exp(-Math.max(-120,Math.min(120,event.deltaY))*.008));
+  },{passive:false});
+  let distance=0, drag;
+  const span=touches=>Math.hypot(touches[0].clientX-touches[1].clientX,touches[0].clientY-touches[1].clientY);
+  area.addEventListener('touchstart',event=>{distance=event.touches.length===2?span(event.touches):0;},{passive:true});
+  area.addEventListener('touchmove',event=>{
+    if(event.touches.length!==2 || !distance)return;
+    event.preventDefault();const [a,b]=event.touches,next=span(event.touches);zoomAt((a.clientX+b.clientX)/2,(a.clientY+b.clientY)/2,next/distance);distance=next;
+  },{passive:false});
+  area.addEventListener('pointerdown',event=>{
+    if(event.pointerType!=='mouse'||event.button!==0||event.target.closest('button,input,select,[role=button]'))return;
+    drag=[event.clientX,event.clientY,area.scrollLeft,area.scrollTop];area.setPointerCapture(event.pointerId);
+  });
+  area.addEventListener('pointermove',event=>{if(drag)area.scrollTo(drag[2]+drag[0]-event.clientX,drag[3]+drag[1]-event.clientY);});
+  area.addEventListener('lostpointercapture',()=>{drag=null;});
+}
+
 function syncBracketFullscreen() {
   const screen = $('#bracket-screen');
   const button = $('#expand-bracket');
@@ -979,7 +1081,7 @@ function renderMatchDetails(t) {
     renderMatchDetails(t);
   }
 
-  function correct(kind, value) {
+  async function correct(kind, value) {
     const draft = structuredClone(t);
     if (!TournamentBracket.correctResult(draft, roundIndex, matchIndex, kind, value)) {
       toast('Marcador no válido para esta serie');
@@ -995,6 +1097,11 @@ function renderMatchDetails(t) {
         (game.scores?.every(Number.isFinite) ? ' (' + game.scores.join('–') + ')' : '')));
       if (games.length && !confirm('Se recalculará el cuadro y se descartarán estos cruces y sus marcadores. ¿Continuar?\n\n' +
         games.join('\n'))) return;
+    }
+    if(affected.length && outcomeChanged) {
+      const revision=t.rev, rounds=t.rounds;
+      try { await TournamentLibrary.checkpoint(t); } catch { return toast('No se pudo conservar el cuadro antes de corregirlo.'); }
+      if(active()!==t || t.rev!==revision || t.rounds!==rounds)return toast('El torneo cambió. Vuelve a revisar la corrección.');
     }
     t.rounds = draft.rounds;
     TournamentBracket.updateRecords(t);
