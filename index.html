@@ -234,6 +234,53 @@
   margin-bottom: calc(var(--round-step) * var(--match-pitch) - var(--match-height));
 }
 .bracket-grid .match-preview { cursor: default; }
+.bracket-lines .bracket-line-provisional { stroke-dasharray: 6 3; opacity: .8; }
+#main-view:has(> .bracket-knockout) { padding-top: 12px; }
+#bracket-screen.bracket-knockout { min-height: 0; }
+#bracket-screen.bracket-knockout > .view-heading { margin-bottom: 12px; gap: 8px; }
+.bracket-knockout .view-heading h1 { font-size: clamp(26px, 4vw, 38px); }
+.bracket-knockout .view-heading .eyebrow { margin-bottom: 4px; }
+.bracket-knockout .bracket-view-actions { gap: 4px; justify-content: flex-start; }
+.bracket-knockout .bracket-view-actions :is(.menu-item,.primary) { padding: 6px 9px; font-size: 13px; }
+#bracket-screen.bracket-knockout #bracket-area { flex: 0 0 auto; }
+.bracket-overview { width: max-content; margin-inline: auto; }
+#bracket-screen .bracket-overview .bracket-grid {
+  --match-width: clamp(154px, 42vw, 216px);
+  --match-height: 106px;
+  --match-spacing: 12px;
+  gap: 27px;
+  padding: 12px 14px;
+  min-height: 0;
+}
+.bracket-overview .round { min-width: 0; }
+.bracket-overview .round h3 {
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
+  margin-bottom: 9px;
+}
+.bracket-overview .round-tree > h3 {
+  margin-bottom: calc(9px + (var(--round-step) - 1) * var(--match-pitch) / 2);
+}
+.bracket-overview .match-kicker { font-size: 11px; top: 10%; padding: 1px 5px; }
+.bracket-overview .team-row { font-size: 15px; }
+.bracket-overview .team-name-short { font-size: 20px; }
+.bracket-overview .team-name > span { padding-inline: .12em; }
+.bracket-overview .winner-crown { width: 15px; height: 15px; flex-basis: 15px; }
+.bracket-overview .match-hint { font-size: 10px; top: 78%; }
+.bracket-overview .advance-round { min-height: 34px; margin: 0 0 6px; padding: 3px 6px; font-size: 14px; }
+.bracket-overview .bracket-lines path { stroke-width: 2.5; }
+#bracket-screen .bracket-overview .bracket-grid-detours { padding-bottom: 54px; }
+.bracket-overview .champion {
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto 5px;
+  padding: 4px 12px;
+  background: #171715;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.bracket-overview .champion strong { font-size: 18px; margin-top: 2px; }
 /* Keep the score form spacing independent of the winner controls. */
 .match-score-editor {
   display: grid;

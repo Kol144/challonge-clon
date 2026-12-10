@@ -972,21 +972,35 @@
     return edges;
   }
 
-  function previewBracketRounds(rounds) {
-    const visibleRounds = rounds.slice();
-    let previous = visibleRounds.at(-1);
+  function bracketLayout(tournament) {
+    const format = normalizeFormat(tournament.format);
+    const rounds = [...(tournament.rounds || [])];
+    const edges = connections(tournament);
+    const treeStart = format === 'knockout' ? 0 : format === 'groups'
+      ? rounds.findIndex(round => round.phase === 'playoffs') : -1;
+    if (treeStart < 0 || !rounds.length) return { rounds, edges, treeStart };
+
+    let previous = rounds.at(-1);
     while (!previous.isFinal && !previous.isBronze && previous.matches.length > 1) {
       const teamCount = previous.matches.length;
       const matches = [];
       for (let index = 0; index + 1 < teamCount; index += 2) {
-        const id = 'preview-' + visibleRounds.length + '-' + index;
+        const id = 'preview-' + rounds.length + '-' + index;
         matches.push({ id, teamIds: [null, null] });
+        for (const source of previous.matches.slice(index, index + 2)) {
+          edges.push({ from: source.id, to: id, span: 1, passed: true, provisional: true });
+        }
       }
       previous = { name: roundName(teamCount), teamCount, matches, preview: true,
         isFinal: teamCount === 2, phase: previous.phase };
-      visibleRounds.push(previous);
+      rounds.push(previous);
     }
-    return visibleRounds;
+    return { rounds, edges, treeStart };
+  }
+
+  function hasMatchActivity(tournament) {
+    return (tournament.rounds || []).some(round =>
+      round.matches.some(match => matchStarted(match) || match.resultHistory?.length));
   }
 
   function connectionPath(x1, y1, x2, y2, detour) {
@@ -1014,10 +1028,8 @@
     }
     const teams = new Map(tournament.teams.map(team => [team.id, team]));
     const champion = championOf(tournament);
-    const edges = connections(tournament);
-    const treeStart = format === 'knockout' ? 0 : format === 'groups'
-      ? rounds.findIndex(round => round.phase === 'playoffs') : -1;
-    const visibleRounds = treeStart >= 0 ? previewBracketRounds(rounds) : rounds;
+    const { rounds: visibleRounds, edges, treeStart } = bracketLayout(tournament);
+    const compact = format === 'knockout' && options.compact;
     const columns = visibleRounds.map((round, roundIndex) => {
       const inTree = treeStart >= 0 && roundIndex >= treeStart && !round.isBronze;
       const step = inTree ? rounds[treeStart].matches.length / round.matches.length : 1;
@@ -1047,8 +1059,10 @@
         const hint = [status, match.draw ? 'Empate' : '',
           score ? 'Marcador ' + score : ''].filter(Boolean).join(' · ');
         const bestOf = effectiveBestOf(tournament, round, match);
+        const series = two && !round.preview && bestOf > 1 ? 'BO' + bestOf : '';
+        const kicker = compact ? series : label + (series ? ' · ' + series : '');
         return '<article class="' + cardClass + '" data-match-id="' + escape(match.id) + '" ' + (two && !round.preview ? 'role="button" tabindex="0" data-round-index="' + roundIndex + '" data-match-index="' + matchIndex + '" aria-label="Ver detalles: ' + escape(title) + '"' : 'aria-disabled="true"') + '>' +
-          '<div class="match-kicker">' + escape(label) + (two && !round.preview && bestOf > 1 ? ' · BO' + bestOf : '') + '</div>' + teamRow(one) + (two ? teamRow(two) : match.bye ? '<div class="team-row bye-label">PASA DIRECTAMENTE</div>' : '<div class="team-row">Por decidir</div>') +
+          (kicker ? '<div class="match-kicker">' + escape(kicker) + '</div>' : '') + teamRow(one) + (two ? teamRow(two) : match.bye ? '<div class="team-row bye-label">PASA DIRECTAMENTE</div>' : '<div class="team-row">Por decidir</div>') +
           (match.bye ? '' : '<div class="match-hint">' + (assigned ? '<span>Asignado a ti</span> · ' : '') +
             escape(hint) + '</div>') + '</article>';
       }).join('');
@@ -1060,9 +1074,11 @@
       const spacing = inTree ? ' round-tree" style="--round-step:' + step : '';
       return '<section class="round' + spacing + '"><h3>' + escape(round.name) + '</h3>' + cards + advanceButton + '</section>';
     }).join('');
-    area.innerHTML = '<div class="bracket-grid' + (treeStart >= 0 ? ' bracket-grid-tree' : '') +
-      '" style="grid-template-columns:repeat(' + visibleRounds.length + ',var(--match-width))">' + columns + '</div>' +
-      (champion ? '<div class="champion' + (options.animation?.champion ? ' champion-reveal' : '') + '"><span class="eyebrow">CAMPEÓN</span><strong>' + escape(champion.name) + '</strong></div>' : '');
+    const gridMarkup = '<div class="bracket-grid' + (treeStart >= 0 ? ' bracket-grid-tree' : '') +
+      '" style="grid-template-columns:repeat(' + visibleRounds.length + ',var(--match-width))">' + columns + '</div>';
+    const trophy = champion ? '<div class="champion' + (options.animation?.champion ? ' champion-reveal' : '') +
+      '"><span class="eyebrow">CAMPEÓN</span><strong>' + escape(champion.name) + '</strong></div>' : '';
+    area.innerHTML = compact ? '<div class="bracket-overview">' + gridMarkup + trophy + '</div>' : gridMarkup + trophy;
     const grid = area.querySelector('.bracket-grid');
     const svgNS = 'http://www.w3.org/2000/svg';
     const cards = new Map([...grid.querySelectorAll('[data-match-id]')].map(node => [node.dataset.matchId, node]));
@@ -1082,6 +1098,7 @@
       let lane = 0;
       for (const edge of edges) {
         const from = bounds.get(edge.from), to = bounds.get(edge.to);
+        if (!from || !to) continue;
         const path = document.createElementNS(svgNS, 'path');
         const detour = edge.span > 1 ? grid.clientHeight - 14 - 5 * (lane++ % 8) : undefined;
         const start = new DOMPoint(from.left + from.width * (detour === undefined ? .85 : 1),
@@ -1089,11 +1106,13 @@
         const end = new DOMPoint(to.left + (detour === undefined ? to.width * .16 : 0),
           to.top + to.height / 2).matrixTransform(screenToSvg);
         path.setAttribute('d', connectionPath(start.x, start.y, end.x, end.y, detour));
-        if (!edge.passed) path.classList.add('bracket-line-loser');
+        if (edge.provisional) path.classList.add('bracket-line-provisional');
+        else if (!edge.passed) path.classList.add('bracket-line-loser');
         svg.append(path);
       }
     }
     drawConnections();
+    area.drawConnections = drawConnections;
     area.bracketObserver = new ResizeObserver(drawConnections);
     area.bracketObserver.observe(grid);
     const entering = [...grid.querySelectorAll('.match-enter')].flatMap(card => card.getAnimations());
@@ -1139,6 +1158,7 @@
     seriesTarget, rankTeams, rankTeamsOf, compareRecords, championOf, prepareRounds, matchDecided, restoreResults, matchStatus,
     roundLocked, affectedRounds, correctResult, battleCandidates, recordApiBattle, allowsDraw, matchStarted, preserveSeries,
     effectiveBestOf, optionalBestOf, setRoundBestOf, setMatchBestOf, bestOfOptions,
-    FORMATS, PAIRING_MODES, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails, connections, connectionPath
+    FORMATS, PAIRING_MODES, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails,
+    connections, bracketLayout, connectionPath, hasMatchActivity
   };
 });

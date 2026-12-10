@@ -178,18 +178,22 @@ async function bracketFeatures(browser) {
     bracket.connections(t).length);
   for (const width of [390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const area = page.locator('#bracket-area');
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.waitForFunction(() => {
+      const area = document.querySelector('#bracket-area');
+      return area.scrollWidth <= area.clientWidth + 2 && area.scrollHeight <= area.clientHeight + 2 &&
+        document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 2;
+    });
     const [first, second] = await page.locator('#bracket-area .round h3').evaluateAll(nodes =>
       nodes.map(node => node.getBoundingClientRect().left));
     assert.ok(second > first);
     if (width === 390) {
-      assert.equal(await area.evaluate(node => node.scrollWidth > node.clientWidth), true);
-      assert.ok(await area.evaluate(node => { node.scrollLeft = 100; return node.scrollLeft; }));
+      await page.getByRole('button', { name: 'Ampliar bracket' }).click();
+      await page.waitForFunction(() => {
+        const area = document.querySelector('#bracket-area');
+        return area.scrollWidth > area.clientWidth;
+      });
+      await page.getByRole('button', { name: 'Ajustar', exact: true }).click();
     }
-    await page.getByRole('button', { name: 'Ajustar', exact: true }).click();
-    assert.ok(await area.evaluate(node => node.scrollWidth <= node.clientWidth + 2));
-    await page.getByRole('button', { name: 'Ampliar bracket' }).click();
   }
   const exports = [
     ['Bracket SVG', 'bracket.svg', data => assert.match(data.toString(), /connection.*GRAN FINAL|GRAN FINAL.*connection/s)],

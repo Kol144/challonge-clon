@@ -104,7 +104,7 @@ function beginTracking(){
   startTracking(t);
   toast('Torneo iniciado. Abre un cruce y empieza su seguimiento.');
 }
-function openTournament(id){if(!sharedTournament){$$('[data-page]').forEach(button=>button.classList.remove('hidden'));$('#manage-sessions').classList.remove('hidden');$('#manage-sessions').textContent='Códigos de árbitro'}polls.clear();selectedStandingsTeamId=null;selectedRecentPlayerTag='';activeId=id;if(trackingTimer)clearInterval(trackingTimer);$('#active-name').textContent=active().name;show('tournament');menu.classList.add('hidden');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view==='bracket'));renderPage('bracket');startTracking(active());if(!sharedTournament&&globalThis.navigator?.onLine)void sessions.connect(active())}function sampleRandom(items,count){return TournamentBracket.shuffled(items).slice(0,count)}function stripAccents(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')}function createTestResult(files){const mode=testModes[Math.floor(Math.random()*testModes.length)];return{players:sampleRandom(proPlayerPool,6),portraits:sampleRandom(files,6),mode:stripAccents(mode.name),modeIcon:mode.icon,crownIndex:Math.floor(Math.random()*6),score:Math.random()<.5?[2,0]:[1,2]}}function fitResultLabels(root) {
+function openTournament(id,{reserveRoom=true}={}){bracketZoom=null;if(!sharedTournament){$$('[data-page]').forEach(button=>button.classList.remove('hidden'));$('#manage-sessions').classList.remove('hidden');$('#manage-sessions').textContent='Códigos de árbitro'}polls.clear();selectedStandingsTeamId=null;selectedRecentPlayerTag='';activeId=id;if(trackingTimer)clearInterval(trackingTimer);$('#active-name').textContent=active().name;show('tournament');menu.classList.add('hidden');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view==='bracket'));renderPage('bracket');startTracking(active());if(reserveRoom&&!sharedTournament&&globalThis.navigator?.onLine)void sessions.connect(active())}function sampleRandom(items,count){return TournamentBracket.shuffled(items).slice(0,count)}function stripAccents(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')}function createTestResult(files){const mode=testModes[Math.floor(Math.random()*testModes.length)];return{players:sampleRandom(proPlayerPool,6),portraits:sampleRandom(files,6),mode:stripAccents(mode.name),modeIcon:mode.icon,crownIndex:Math.floor(Math.random()*6),score:Math.random()<.5?[2,0]:[1,2]}}function fitResultLabels(root) {
   for (const label of root.querySelectorAll('.result-player-name, .result-mode-name')) {
     const text = label.firstElementChild;
     const style = getComputedStyle(label);
@@ -414,15 +414,15 @@ function exportControls(tournament) {
   panel.append(details);
   return panel;
 }
-function renderPage(page){if(!canEditTournament()&&!['bracket','standings','recent'].includes(page))page='bracket';currentPage=page;const t=active();if(!t)return;const root=$('#main-view');if(page==='player-search'){renderPlayerLookup(root);return}if(page==='test-result'){renderTestResult(root);return}if(page==='bracket'){root.innerHTML=`<div class="bracket-screen" id="bracket-screen"><div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>Vista de bracket</h1><p>El camino hacia la victoria empieza aquí.</p></div><div class="bracket-view-actions">${canEditTournament()&&!t.trackingEnabled?'<button class="primary" id="start-tracking">Iniciar torneo y seguimiento</button>':t.trackingEnabled?'<span class="pill">Seguimiento activo</span>':''}<button type="button" class="primary" id="expand-bracket" aria-pressed="false">⛶ Pantalla completa</button></div></div><div class="bracket" id="bracket-area"></div></div>`;$('#start-tracking')?.addEventListener('click',beginTracking);root.querySelector('.bracket-view-actions').append(exportControls(t));
+function renderPage(page){bracketHeadingObserver?.disconnect();$('#bracket-area')?.bracketObserver?.disconnect();if(!canEditTournament()&&!['bracket','standings','recent'].includes(page))page='bracket';currentPage=page;const t=active();if(!t)return;const root=$('#main-view');if(page==='player-search'){renderPlayerLookup(root);return}if(page==='test-result'){renderTestResult(root);return}if(page==='bracket'){root.innerHTML=`<div class="bracket-screen${isKnockout(t) ? ' bracket-knockout' : ''}" id="bracket-screen"><div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>Vista de bracket</h1></div><div class="bracket-view-actions">${canEditTournament()&&!t.trackingEnabled?'<button class="primary" id="start-tracking">Iniciar torneo y seguimiento</button>':t.trackingEnabled?'<span class="pill">Seguimiento activo</span>':''}<button type="button" class="primary" id="expand-bracket" aria-pressed="false">⛶ Pantalla completa</button></div></div><div class="bracket" id="bracket-area"></div></div>`;$('#start-tracking')?.addEventListener('click',beginTracking);root.querySelector('.bracket-view-actions').append(exportControls(t));
 const zoomControls=document.createElement('div');zoomControls.className='zoom-controls';
 zoomControls.innerHTML='<button type="button" class="menu-item" data-zoom="out" aria-label="Reducir bracket">−</button><button type="button" class="menu-item" data-zoom="in" aria-label="Ampliar bracket">+</button><button type="button" class="menu-item" data-zoom="fit">Ajustar</button>';
 root.querySelector('.bracket-view-actions').append(zoomControls);
 zoomControls.onclick = event => {
   const action = event.target.dataset.zoom;
-  const grid = $('#bracket-area .bracket-grid');
-  if (!action || !grid) return;
-  const currentZoom = Number(grid.style.zoom) || 1;
+  const content = bracketContent($('#bracket-area'));
+  if (!action || !content) return;
+  const currentZoom = Number(content.style.zoom) || 1;
   bracketZoom = action === 'fit' ? 'fit' : Math.min(2, Math.max(.1, currentZoom + (action === 'in' ? .1 : -.1)));
   applyBracketZoom();
 };
@@ -442,7 +442,23 @@ if (canEditTournament()) {
   };
   root.querySelector('.bracket-view-actions').append(simulate);
 }
-renderBracket(t);const expandButton=$('#expand-bracket');expandButton?.addEventListener('click',async()=>{const screen=$('#bracket-screen');try{if(document.fullscreenElement===screen){await document.exitFullscreen();expandButton.textContent='⛶ Pantalla completa';expandButton.setAttribute('aria-pressed','false')}else{await screen.requestFullscreen();expandButton.textContent='⛶ Volver al bracket';expandButton.setAttribute('aria-pressed','true')}}catch(error){screen.classList.toggle('bracket-expanded');const expanded=screen.classList.contains('bracket-expanded');expandButton.textContent=expanded?'⛶ Volver al bracket':'⛶ Pantalla completa';expandButton.setAttribute('aria-pressed',String(expanded))}});return}if(page==='standings'){const rows=TournamentExport.standings(t),selectedTeam=t.teams.find(team=>team.id===selectedStandingsTeamId);let teamDetails='';if(selectedTeam){const members=(selectedTeam.players||[]).map((name,index)=>({name,tag:selectedTeam.playerTags?.[index]||''})),selectedMember=members.find(member=>normalizedPlayerTag(member.tag)===normalizedPlayerTag(selectedRecentPlayerTag));teamDetails=`<section class="standings-team-detail"><div class="standings-team-detail-head"><div><div class="eyebrow">INTEGRANTES</div><h2>${escapeHtml(selectedTeam.name)}</h2></div><button type="button" class="close-menu" data-close-standings-detail aria-label="Cerrar integrantes">×</button></div><div class="standings-roster">${members.length?members.map(member=>`<article class="standings-player">${renderStandingsPlayerAvatar(member)}<div class="standings-player-info"><strong>${escapeHtml(member.name)}</strong><small>${member.tag?escapeHtml(member.tag):'Sin tag registrado'}</small></div><button type="button" class="recent-player-button" data-player-recent="${escapeHtml(member.tag)}" ${member.tag?'':'disabled'}>Partidas recientes</button></article>`).join(''):'<p class="match-no-players">Este equipo aún no tiene integrantes registrados.</p>'}</div>${selectedRecentPlayerTag?renderPlayerRecentHistory(t,selectedRecentPlayerTag,selectedMember?.name):''}</section>`}root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>Clasificación general</h1><p>Pulsa un equipo para consultar sus integrantes.</p></div></div>${rows.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>#</th><th>Equipo</th><th>Victorias</th><th>Derrotas</th><th>Puntos</th><th>Estado</th></tr></thead><tbody>${rows.map((team,i)=>`<tr><td class="rank">${String(team.position).padStart(2,'0')}</td><td><button type="button" class="standings-team-link" data-team-members="${escapeHtml(team.id)}">${escapeHtml(team.name)}<small>VER INTEGRANTES ↗</small></button></td><td>${team.won}</td><td>${team.lost}</td><td><strong>${team.points||0}</strong></td><td>${escapeHtml(team.status)}</td></tr>`).join('')}</tbody></table></div>${teamDetails}`:`<div class="empty-state"><strong>Aún no hay clasificación</strong>Añade equipos al torneo para empezar a seguir sus resultados.</div>`}${renderGroupStandings(t)}`;root.querySelector('.view-heading')?.append(exportControls(t));refreshResultLabels(root);if(selectedTeam)void loadStandingsPlayerAvatars(root);root.querySelectorAll('[data-team-members]').forEach(button=>button.addEventListener('click',()=>{const teamId=button.dataset.teamMembers;if(selectedStandingsTeamId===teamId){closeStandingsTeam(root);return}selectedStandingsTeamId=teamId;selectedRecentPlayerTag='';renderPage('standings')}));root.querySelectorAll('[data-player-recent]:not([disabled])').forEach(button=>button.addEventListener('click',()=>{selectedRecentPlayerTag=button.dataset.playerRecent;renderPage('standings');void pollTrackedPlayers(t)}));root.querySelector('[data-close-standings-detail]')?.addEventListener('click',()=>closeStandingsTeam(root));return}if(page==='options'){renderTournamentOptions(t,root);return}
+renderBracket(t);
+const screen = $('#bracket-screen');
+const expandButton = $('#expand-bracket');
+expandButton?.addEventListener('click', async () => {
+  if (screen.classList.contains('bracket-expanded')) screen.classList.remove('bracket-expanded');
+  else if (document.fullscreenElement === screen) await document.exitFullscreen();
+  else {
+    try { await screen.requestFullscreen(); }
+    catch { screen.classList.add('bracket-expanded'); }
+  }
+  syncBracketFullscreen();
+});
+if (isKnockout(t) && typeof ResizeObserver === 'function') {
+  bracketHeadingObserver = new ResizeObserver(applyBracketZoom);
+  bracketHeadingObserver.observe(screen.querySelector('.view-heading'));
+}
+return}if(page==='standings'){const rows=TournamentExport.standings(t),selectedTeam=t.teams.find(team=>team.id===selectedStandingsTeamId);let teamDetails='';if(selectedTeam){const members=(selectedTeam.players||[]).map((name,index)=>({name,tag:selectedTeam.playerTags?.[index]||''})),selectedMember=members.find(member=>normalizedPlayerTag(member.tag)===normalizedPlayerTag(selectedRecentPlayerTag));teamDetails=`<section class="standings-team-detail"><div class="standings-team-detail-head"><div><div class="eyebrow">INTEGRANTES</div><h2>${escapeHtml(selectedTeam.name)}</h2></div><button type="button" class="close-menu" data-close-standings-detail aria-label="Cerrar integrantes">×</button></div><div class="standings-roster">${members.length?members.map(member=>`<article class="standings-player">${renderStandingsPlayerAvatar(member)}<div class="standings-player-info"><strong>${escapeHtml(member.name)}</strong><small>${member.tag?escapeHtml(member.tag):'Sin tag registrado'}</small></div><button type="button" class="recent-player-button" data-player-recent="${escapeHtml(member.tag)}" ${member.tag?'':'disabled'}>Partidas recientes</button></article>`).join(''):'<p class="match-no-players">Este equipo aún no tiene integrantes registrados.</p>'}</div>${selectedRecentPlayerTag?renderPlayerRecentHistory(t,selectedRecentPlayerTag,selectedMember?.name):''}</section>`}root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>Clasificación general</h1><p>Pulsa un equipo para consultar sus integrantes.</p></div></div>${rows.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>#</th><th>Equipo</th><th>Victorias</th><th>Derrotas</th><th>Puntos</th><th>Estado</th></tr></thead><tbody>${rows.map((team,i)=>`<tr><td class="rank">${String(team.position).padStart(2,'0')}</td><td><button type="button" class="standings-team-link" data-team-members="${escapeHtml(team.id)}">${escapeHtml(team.name)}<small>VER INTEGRANTES ↗</small></button></td><td>${team.won}</td><td>${team.lost}</td><td><strong>${team.points||0}</strong></td><td>${escapeHtml(team.status)}</td></tr>`).join('')}</tbody></table></div>${teamDetails}`:`<div class="empty-state"><strong>Aún no hay clasificación</strong>Añade equipos al torneo para empezar a seguir sus resultados.</div>`}${renderGroupStandings(t)}`;root.querySelector('.view-heading')?.append(exportControls(t));refreshResultLabels(root);if(selectedTeam)void loadStandingsPlayerAvatars(root);root.querySelectorAll('[data-team-members]').forEach(button=>button.addEventListener('click',()=>{const teamId=button.dataset.teamMembers;if(selectedStandingsTeamId===teamId){closeStandingsTeam(root);return}selectedStandingsTeamId=teamId;selectedRecentPlayerTag='';renderPage('standings')}));root.querySelectorAll('[data-player-recent]:not([disabled])').forEach(button=>button.addEventListener('click',()=>{selectedRecentPlayerTag=button.dataset.playerRecent;renderPage('standings');void pollTrackedPlayers(t)}));root.querySelector('[data-close-standings-detail]')?.addEventListener('click',()=>closeStandingsTeam(root));return}if(page==='options'){renderTournamentOptions(t,root);return}
 if(page==='recent'){const battles=(t.apiBattles||[]);root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>Partidas recientes</h1><p>Historial detectado en las cuentas con tag registrado.</p></div></div>${t.trackingError?`<div class="empty-state"><strong>No se pudo consultar la API</strong>${escapeHtml(t.trackingError)}</div>`:''}${battles.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>Fecha</th><th>Jugador seguido</th><th>Modo</th><th>Mapa</th><th>Resultado</th><th>Participantes</th></tr></thead><tbody>${battles.map(b=>`<tr><td>${escapeHtml(BrawlStarsData.formatBattleTime(b.battleTime))}</td><td>${escapeHtml(BrawlStarsData.battleReports(b).map(report=>report.tag).join(', ')||'—')}</td><td>${escapeHtml(b.mode||'—')}</td><td>${escapeHtml(b.map||'—')}</td><td>${escapeHtml(BrawlStarsData.battleReports(b).filter(report=>report.result).map(report=>report.tag+': '+({victory:'Victoria',defeat:'Derrota',draw:'Empate'}[report.result]||report.result)).join(' · ')||'—')}</td><td>${escapeHtml((b.participants||[]).map(p=>`${p.name||'—'}${p.brawler?` (${p.brawler})`:''}`).join(', ')||'—')}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state"><strong>${t.trackingEnabled?'Esperando partidas':'Seguimiento aún no iniciado'}</strong>Inicia el torneo y activa el seguimiento en la ficha de un cruce.</div>`}`;return}const config={teams:['Equipos','Gestiona los equipos que participan en el torneo.','♟'],recent:['Partidas recientes','Sigue los últimos resultados de tu torneo.','◷'],options:['Opciones del torneo','Personaliza la configuración de tu competición.','⚙']}[page];root.innerHTML=`<div class="view-heading"><div><div class="eyebrow">${escapeHtml(t.name)}</div><h1>${config[0]}</h1><p>${config[1]}</p></div>${page==='teams'?'<div class="team-page-actions"><button class="menu-item" id="open-team-import" type="button">Importar equipos</button><button class="primary" id="add-team">＋ Añadir equipo</button></div>':''}</div>${page==='teams'?'<section id="team-import-panel" class="hidden"></section><details class="options-form" id="team-tag-check"></details>':''}${page==='teams'&&t.teams.length?`<div class="table-wrap"><table class="ranking"><thead><tr><th>#</th><th>Equipo</th><th>Jugadores · tag</th><th>Victorias</th><th>Derrotas</th><th>Acciones</th></tr></thead><tbody>${t.teams.map((x,i)=>`<tr><td class="rank">${String(i+1).padStart(2,'0')}</td><td><strong>${escapeHtml(x.name)}</strong></td><td>${(x.players||[]).map((player,j)=>`${escapeHtml(player)}${x.playerTags?.[j]?` <small>${escapeHtml(x.playerTags[j])}</small>`:''}`).join('<br>')}</td><td>${x.wins||0}</td><td>${x.losses||0}</td><td class="team-actions"><button class="team-edit-btn" type="button" data-edit-team="${escapeHtml(x.id)}">Editar</button>${canRebuildBracket(t)?`<button class="team-edit-btn" type="button" data-remove-team="${escapeHtml(x.id)}">Quitar</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state"><strong>${page==='teams'?'Aún no hay equipos':page==='recent'?'Todavía no hay partidas':'En preparación'}</strong>${page==='teams'?'Añade participantes para poner en marcha el torneo.':'Los resultados aparecerán aquí cuando empiecen las partidas.'}</div>`}`;if(page==='teams'){mountTagCheck();mountTeamImport(t)}$('#add-team')?.addEventListener('click',addTeam);$$('[data-edit-team]').forEach(button=>button.addEventListener('click',()=>{const team=t.teams.find(item=>item.id===button.dataset.editTeam);if(team)openTeamModal(team)}));$$('[data-remove-team]').forEach(button=>button.onclick=()=>removeTeam(t,button.dataset.removeTeam))}
 function renderTournamentOptions(t, root) {
   const scoring = TournamentBracket.normalizeScoring(t.scoring);
@@ -460,6 +476,7 @@ function renderTournamentOptions(t, root) {
   const formatOptions = Object.entries(TournamentBracket.FORMATS).map(([value, label]) =>
     `<option value="${value}"${value === format ? ' selected' : ''}>${escapeHtml(label)}</option>`
   ).join('');
+  const hasActivity = TournamentBracket.hasMatchActivity(t);
   const seriesOptions = TournamentBracket.BEST_OF.map(value =>
     `<option value="${value}"${value === scoring.bestOf ? ' selected' : ''}>Mejor de ${value}</option>`
   ).join('');
@@ -479,12 +496,15 @@ function renderTournamentOptions(t, root) {
       <div class="scoring-grid">${pointFields}</div>
       <div class="scoring-grid">
         <label class="scoring-field" for="tournament-format"><span>Formato</span>
-          <select class="name-input" id="tournament-format">${formatOptions}</select>
+          <select class="name-input" id="tournament-format" aria-describedby="format-help">${formatOptions}</select>
         </label>
         <label class="scoring-field" for="scoring-bestof"><span>Serie</span>
           <select class="name-input" id="scoring-bestof">${seriesOptions}</select>
         </label>
       </div>
+      <p id="format-help">${hasActivity
+        ? 'Si eliges otro formato, se creará un torneo con los mismos equipos. El original conserva sus cruces y resultados.'
+        : 'Puedes cambiar el formato antes de que haya actividad en un cruce. Al guardar se vuelve a sortear el cuadro.'}</p>
       <label class="scoring-field" for="tournament-pairing">
         <span>Emparejamiento de las próximas rondas</span>
         <select class="name-input" id="tournament-pairing" aria-describedby="pairing-help">${pairingOptions}</select>
@@ -516,8 +536,15 @@ function renderTournamentOptions(t, root) {
     $('#scoring-loss').value = 0;
     $('#scoring-win').focus();
   });
-  $('#scoring-form').addEventListener('submit', event => {
+  const formatField = $('#tournament-format');
+  const rulesForm = $('#scoring-form');
+  const saveButton = rulesForm.querySelector('button[type="submit"]');
+  formatField.addEventListener('change', () => {
+    saveButton.textContent = hasActivity && formatField.value !== format ? 'Crear torneo con este formato' : 'Guardar reglas';
+  });
+  rulesForm.addEventListener('submit', event => {
     event.preventDefault();
+    if (active() !== t || !canEditTournament()) return;
     function readPoints(id) {
       const value = $(id).value.trim();
       return /^\d+$/.test(value) ? Math.min(999, Number(value)) : null;
@@ -529,25 +556,50 @@ function renderTournamentOptions(t, root) {
       toast('Usa números enteros entre 0 y 999');
       return;
     }
-    const nextFormat = $('#tournament-format').value;
-    if (format !== nextFormat && !canRebuildBracket(t)) {
-      toast('El formato quedó fijado al iniciar el torneo');
-      return;
-    }
-    TournamentBracket.preserveSeries(t);
-    t.scoring = {
+    const nextFormat = formatField.value;
+    if (!Object.hasOwn(TournamentBracket.FORMATS, nextFormat)) return;
+    const newScoring = {
       win, draw, loss, bronze: $('#scoring-bronze').checked,
       bestOf: TournamentBracket.normalizeBestOf($('#scoring-bestof').value)
     };
-    t.pairing = TournamentBracket.normalizePairing($('#tournament-pairing').value, nextFormat);
+    const nextPairing = TournamentBracket.normalizePairing($('#tournament-pairing').value, nextFormat);
+    if (format !== nextFormat && TournamentBracket.hasMatchActivity(t)) {
+      forkTournamentFormat(t, nextFormat, newScoring, nextPairing);
+      return;
+    }
+    if (format !== nextFormat && t === sharedTournament && sessions.room.referees?.some(referee => referee.assignments.length) &&
+        !confirm('Al cambiar el formato se sortearán cruces nuevos. Tendrás que asignarlos de nuevo a los árbitros. ¿Continuar?')) return;
+    TournamentBracket.preserveSeries(t);
+    t.scoring = newScoring;
+    t.pairing = nextPairing;
     if (format !== nextFormat) {
       t.format = nextFormat;
       TournamentBracket.prepareRounds(t);
+      bracketZoom = null;
     } else TournamentBracket.updateRecords(t);
     save(t);
     renderPage('options');
     toast('Reglas guardadas');
   });
+}
+
+function forkTournamentFormat(tournament, format, scoring, pairing) {
+  const suffix = ' · nuevo formato';
+  const copy = {
+    id: newId(), name: tournament.name.slice(0, 48 - suffix.length) + suffix,
+    createdAt: new Date().toISOString(), format, scoring, pairing,
+    teams: structuredClone(tournament.teams), rounds: [], apiBattles: [], rev: 0
+  };
+  TournamentBracket.prepareRounds(copy);
+  tournaments.unshift(copy);
+  if (!save(copy)) {
+    tournaments = tournaments.filter(item => item !== copy);
+    toast('No se pudo guardar el nuevo torneo');
+    return;
+  }
+  if (sharedTournament) sessions.leave();
+  openTournament(copy.id, { reserveRoom: false });
+  toast('Torneo creado con el nuevo formato');
 }
 
 function mountTeamImport(t){
@@ -728,27 +780,67 @@ function closeTeamModal(){editingTeamId=null;$$('.player-tag-input').forEach(inp
   return !sharedTournament || (sessions.room?.role === 'owner' && !sessions.room.finished);
 }
 
-let bracketZoom = 1;
+let bracketZoom = null;
+let bracketHeadingObserver;
+function isKnockout(tournament) {
+  return !!tournament && TournamentBracket.normalizeFormat(tournament.format) === 'knockout';
+}
+
+function bracketContent(area) {
+  return area?.querySelector('.bracket-overview') || area?.querySelector('.bracket-grid');
+}
+
+function bracketZoomMode() {
+  return bracketZoom ?? (isKnockout(active()) ? 'fit' : 1);
+}
+
 function applyBracketZoom() {
   const area = $('#bracket-area');
-  const grid = area?.querySelector('.bracket-grid');
-  if (!grid) return;
-  if (bracketZoom === 'fit') {
+  const content = bracketContent(area);
+  if (!content) return;
+  const compact = isKnockout(active());
+  if (compact && window.innerHeight > 0) {
+    const screen = $('#bracket-screen');
+    const expanded = document.fullscreenElement === screen || screen.classList.contains('bracket-expanded');
+    const top = area.getBoundingClientRect().top + (expanded ? 0 : window.scrollY);
+    area.style.height = Math.max(100, Math.floor(window.innerHeight - top - (expanded ? 15 : 2))) + 'px';
+  }
+  const zoom = bracketZoomMode();
+  if (zoom === 'fit') {
+    if (!area.clientWidth) return;
     const style = getComputedStyle(area);
     const width = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    if (width > 0) grid.style.zoom = String(Math.min(1, width / grid.offsetWidth));
+    const height = area.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (width > 0 && content.offsetWidth) {
+      const byHeight = compact && height > 0 ? height / content.offsetHeight : 1;
+      content.style.zoom = String(Math.min(1, width / content.offsetWidth, byHeight));
+    }
     area.scrollLeft = 0;
-  } else grid.style.zoom = String(bracketZoom);
+    if (compact) area.scrollTop = 0;
+  } else content.style.zoom = String(zoom);
+  area.drawConnections?.();
 }
+
+function syncBracketFullscreen() {
+  const screen = $('#bracket-screen');
+  const button = $('#expand-bracket');
+  if (!screen || !button) return;
+  const expanded = document.fullscreenElement === screen || screen.classList.contains('bracket-expanded');
+  button.textContent = expanded ? '⛶ Volver al bracket' : '⛶ Pantalla completa';
+  button.setAttribute('aria-pressed', String(expanded));
+  applyBracketZoom();
+}
+
 window.addEventListener('resize', applyBracketZoom);
+document.addEventListener('fullscreenchange', syncBracketFullscreen);
 
 function renderBracket(t) {
   const area = $('#bracket-area');
-  const previousScroll = area.scrollLeft;
+  const { scrollLeft, scrollTop } = area;
   const animation = bracketAnimation;
   bracketAnimation = null;
   TournamentBracket.render(t, area, {
-    escapeHtml, save: () => save(t), toast, animation,
+    escapeHtml, save: () => save(t), toast, animation, compact: true,
     readOnly: !canEditTournament(), assigned: t === sharedTournament ? sessions.room.assignments : undefined,
     openMatch: (roundIndex, matchIndex) => openMatchDetails(t, roundIndex, matchIndex),
     onRoundBestOf: canEditTournament() ? (roundIndex, value) => {
@@ -763,7 +855,10 @@ function renderBracket(t) {
     }
   });
   applyBracketZoom();
-  if (bracketZoom !== 'fit') area.scrollLeft = previousScroll;
+  if (bracketZoomMode() !== 'fit') {
+    area.scrollLeft = scrollLeft;
+    area.scrollTop = scrollTop;
+  }
 }
 
 function renderMatchDetails(t) {
@@ -909,12 +1004,13 @@ function loadSharedRoom(next, first) {
       newFrom: previous?.rounds?.length ?? Infinity,
       champion: !!TournamentBracket.championOf(updated) && !TournamentBracket.championOf(previous || updated)
     };
-    const previousScroll = $('#bracket-area')?.scrollLeft;
+    const previousArea = $('#bracket-area');
+    const previousScroll = previousArea ? { left: previousArea.scrollLeft, top: previousArea.scrollTop } : null;
     const matchId = selectedMatch && previous?.rounds[selectedMatch.roundIndex]?.matches[selectedMatch.matchIndex]?.id;
     const sameMatch = matchId && updated.rounds[selectedMatch.roundIndex]?.matches[selectedMatch.matchIndex]?.id === matchId;
     $('#active-name').textContent = updated.name;
     renderPage(currentPage);
-    if (previousScroll !== undefined && $('#bracket-area')) $('#bracket-area').scrollLeft = previousScroll;
+    if (previousScroll && bracketZoomMode() !== 'fit') $('#bracket-area')?.scrollTo(previousScroll);
     if (sameMatch) renderMatchDetails(updated);
     else if (selectedMatch) closeMatchDetails();
     if (previous?.trackingEnabled !== updated.trackingEnabled || next.finished) startTracking(updated);

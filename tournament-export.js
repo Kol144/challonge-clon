@@ -24,7 +24,7 @@
   }
 
   function bracketSvg(tournament) {
-    const rounds = tournament.rounds || [];
+    const { rounds, edges } = engine.bracketLayout(tournament);
     const teams = new Map(tournament.teams.map(team => [team.id, team.name]));
     const cardWidth = nameWidth([...teams.values()]) + 45;
     const columnWidth = cardWidth + 54;
@@ -44,17 +44,17 @@
           const baseline = y + 51 + side * 40;
           return `<text x="${x + 14}" y="${baseline}" fill="${color}" font-size="17">${xml(name)}</text><text x="${x + cardWidth - 15}" y="${baseline}" fill="${color}" text-anchor="end" font-size="18">${xml(match.scores?.[side])}</text>`;
         });
-        const status = match.draw ? 'Empate' : engine.matchStatus(tournament, round, match);
-        const series = match.bye ? '' : ' · BO' + engine.effectiveBestOf(tournament, round, match);
+        const status = round.preview ? 'Por sortear' : match.draw ? 'Empate' : engine.matchStatus(tournament, round, match);
+        const series = match.bye || round.preview ? '' : ' · BO' + engine.effectiveBestOf(tournament, round, match);
         cards.push(`<rect x="${x}" y="${y}" width="${cardWidth}" height="116" rx="8" fill="#22221f" stroke="#65685a"/><text x="${x + 14}" y="${y + 22}" fill="#bcbcaf" font-size="13">${xml(status + series)}</text><path d="M${x} ${y + 66} h${cardWidth}" stroke="#41433a"/>${rows.join('')}`);
       }
     }
     let lane = 0;
-    const lines = engine.connections(tournament).map(edge => {
+    const lines = edges.map(edge => {
       const a = positions.get(edge.from), b = positions.get(edge.to);
       const detour = edge.span > 1 ? height - 19 - (lane++ % 8) * 5 : undefined;
       const path = engine.connectionPath(a.x + cardWidth, a.y + 58, b.x, b.y + 58, detour);
-      return `<path class="connection" d="${path}" fill="none" stroke="#a8bd45" stroke-width="2"${edge.passed ? '' : ' stroke-dasharray="6 4"'}/>`;
+      return `<path class="connection" d="${path}" fill="none" stroke="#a8bd45" stroke-width="2"${edge.passed && !edge.provisional ? '' : ' stroke-dasharray="6 4"'}/>`;
     });
     return svgDocument(width, height, tournament.name,
       `<text x="40" y="46" fill="#fff" font-size="25" font-weight="bold">${xml(tournament.name)}</text>${headings.join('')}${lines.join('')}${cards.join('')}`);

@@ -386,3 +386,36 @@ test('un ganador fantasma con rival pendiente no permite avanzar', () => {
   Bracket.setWinner(t, 0, 1, t.rounds[0].matches[1].teamIds[0]);
   assert.equal(Bracket.advanceRound(t, 0), null);
 });
+
+test('el cuadro muestra conexiones provisionales hasta la final y usa las reales al sortear', () => {
+  const t = makeTournament(8);
+  Bracket.prepareRounds(t);
+  const original = structuredClone(t.rounds);
+  const initial = Bracket.bracketLayout(t);
+  assert.deepEqual(initial.rounds.map(round => round.name), ['CUARTOS DE FINAL', 'SEMIFINALES', 'GRAN FINAL']);
+  assert.equal(initial.edges.length, 6);
+  assert.ok(initial.edges.every(edge => edge.provisional));
+  assert.ok(initial.rounds.slice(1).every(round => round.matches.every(match => match.teamIds.every(id => id === null))));
+  assert.deepEqual(t.rounds, original);
+
+  decideRound(t, 0);
+  const semifinals = Bracket.advanceRound(t, 0);
+  const current = Bracket.bracketLayout(t);
+  assert.equal(current.edges.filter(edge => edge.provisional).length, 2);
+  assert.deepEqual(new Set(current.edges.filter(edge => !edge.provisional).map(edge => edge.to)),
+    new Set(semifinals.matches.map(match => match.id)));
+});
+
+test('la actividad de un cruce incluye marcadores parciales e historial, con los pases directos aparte', () => {
+  const t = makeTournament(3);
+  Bracket.prepareRounds(t);
+  t.startedAt = '2026-12-10T12:00:00Z';
+  t.trackingEnabled = true;
+  assert.equal(Bracket.hasMatchActivity(t), false);
+  const matchIndex = t.rounds[0].matches.findIndex(match => !match.bye);
+  t.scoring = { bestOf: 3 };
+  assert.ok(Bracket.setScore(t, 0, matchIndex, 1, 0));
+  assert.equal(Bracket.hasMatchActivity(t), true);
+  assert.ok(Bracket.correctResult(t, 0, matchIndex, 'clear'));
+  assert.equal(Bracket.hasMatchActivity(t), true);
+});

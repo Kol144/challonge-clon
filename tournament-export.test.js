@@ -70,3 +70,16 @@ test('la final y el bronce determinan la posición y se conectan con las semifin
   assert.equal(bracket.connections(tournament).filter(edge => !edge.passed).length, 2);
   assert.equal(exporter.bracketSvg(tournament).match(/class="connection"/g).length, 4);
 });
+
+test('el SVG conserva los cruces pendientes de sorteo y sus líneas discontinuas', () => {
+  const tournament = {
+    name: 'Copa pendiente', format: 'knockout',
+    teams: ['a', 'b', 'c', 'd'].map(id => ({ id, name: id }))
+  };
+  bracket.prepareRounds(tournament);
+  const svg = exporter.bracketSvg(tournament);
+  assert.match(svg, /GRAN FINAL/);
+  assert.match(svg, /Por sortear/);
+  assert.equal(svg.match(/stroke-dasharray="6 4"/g).length, 2);
+  assert.equal(tournament.rounds.length, 1);
+});
