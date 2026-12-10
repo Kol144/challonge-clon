@@ -96,3 +96,9 @@
 .team-score { flex: 0 0 auto; font-size: 1.15em; font-variant-numeric: tabular-nums; }
 .zoom-controls { display: flex; gap: 4px; }
 .zoom-controls button { width: auto; min-width: 44px; }
+
+#offline-status:not([hidden]) { position:fixed; bottom:.75rem; right:.75rem; z-index:12; background:#171715; color:var(--lime); padding:.4rem .8rem; border:1px solid var(--line); border-radius:.6rem; }
+:focus-visible { outline:2px solid var(--lime); outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
+}

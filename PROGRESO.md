@@ -25,3 +25,7 @@ La API comprueba caducidad, aprobación, asignaciones y permiso para puntuar. Pe
 - La revisión local está disponible en el puerto 3013 del escritorio Cloud. La publicación y el alojamiento público del servidor quedan pendientes.
 
 - Cloudflare validado con la compilación de Wrangler, 45 pruebas de Node y una prueba en Chromium con la web estática y el Worker local en orígenes distintos. El acceso a Cloudflare en producción sigue pendiente de autenticación.
+
+## Aplicación sin conexión
+
+Se extrajeron los estilos a `bracket.css`. Los recursos esenciales se validan por SHA-256 antes de activar la caché. Chromium se desconectó de la red, recargó el sitio, creó un torneo y leyó archivos reales XLSX, XLS, ODS y CSV. Se corrigió la navegación con fragmentos al recargar sin conexión. El lector conserva la versión y la integridad SHA-384 originales y su licencia Apache 2.0. Las fuentes y los iconos también son locales.

@@ -69,7 +69,7 @@
   function sheetReader() {
     if (!readerPromise) readerPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+      script.src = './assets/vendor/xlsx-0.20.3.min.js';
       script.integrity = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
       script.crossOrigin = 'anonymous';
       script.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error('No se pudo cargar el lector de hojas.'));
@@ -114,6 +114,8 @@
     const book = XLSX.read(content, { raw: true, sheets: 0, sheetRows: 1550 });
     const sheet = book.Sheets[book.SheetNames[0]];
     if (!sheet) throw new Error('El archivo no contiene ninguna hoja.');
+    const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1');
+    if (range.e.c >= 256 || range.e.r >= 1549 || range.e.r < range.s.r) throw new Error('Las dimensiones de la hoja son demasiado grandes.');
     const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '', blankrows: true });
     if (rows.length >= 1550) throw new Error('La hoja contiene demasiadas filas.');
     return rows;

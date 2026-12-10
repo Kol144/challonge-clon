@@ -105,7 +105,7 @@
     let timer, idleDelay = 5000;
     function schedule(delay = idleDelay) {
       clearTimeout(timer);
-      if (room && !room.finished && !document.hidden && navigator.onLine) timer = setTimeout(refresh, delay);
+      if (room && !room.finished && !document.hidden && navigator.onLine) timer = setTimeout(refresh, dialog.open && view === 'manage' || room.role === 'referee' && !disconnected ? Math.min(delay, 6000) : delay);
     }
 
     function message(text) {

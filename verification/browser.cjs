@@ -53,13 +53,6 @@ async function localFeatures(browser) {
     brawlCalls += 1;
     return route.abort();
   });
-  // Cloud blocks the existing SheetJS CDN. A reader fixture exercises the UI import
-  // and production row processing without making a claim about the CDN.
-  await ctx.route('**/team-import.js', async route => {
-    const response = await route.fetch();
-    const fixture = "\nTeamImport.readRows = async () => [['Equipo', 'Jugador'], ['Gamma', 'Ada']];";
-    await route.fulfill({ response, body: await response.text() + fixture });
-  });
   const page = await ctx.newPage();
   const errors = errorsOn(page);
   await page.goto(site);
@@ -127,7 +120,7 @@ async function localFeatures(browser) {
   assert.equal(brawlCalls, 0);
   assert.deepEqual(errors, []);
   await ctx.close();
-  console.log('Chromium móvil: importación con lector simulado, BO, persistencia, simulación aislada y movimiento reducido.');
+  console.log('Chromium móvil: importación CSV con el lector local, BO, persistencia, simulación aislada y movimiento reducido.');
 }
 
 async function pagesPaths(browser) {
@@ -260,18 +253,21 @@ async function sharedFeatures(browser) {
   const [admin, ref, secondRef] = await Promise.all([adminContext.newPage(), refContext.newPage(), secondRefContext.newPage()]);
   const errors = [admin, ref, secondRef].map(errorsOn);
   await Promise.all([admin, ref, secondRef].map(page => page.goto(site)));
+  let createRequests = 0;
+  admin.on('request', request => { if (request.url().endsWith('/api/sessions/create')) createRequests++; });
+  await newTournament(admin, 'Copa compartida');
+  await menu(admin, 'Equipos');
+  await addTeam(admin, 'Alfa');
+  await addTeam(admin, 'Beta');
+  assert.equal(createRequests, 0);
   const [reserved] = await Promise.all([
     admin.waitForResponse(response => response.url().endsWith('/api/sessions/create') && response.request().method() === 'POST'),
-    newTournament(admin, 'Copa compartida')
+    menu(admin, 'Códigos de árbitro')
   ]);
   assert.equal(reserved.status(), 200);
   const { code } = await reserved.json();
   const legacy = process.argv.includes('--allow-legacy-worker') && !/^\d{6}$/.test(code);
   assert.match(code, legacy ? /^[A-Z0-9]{6}$/ : /^\d{6}$/);
-  await menu(admin, 'Equipos');
-  await addTeam(admin, 'Alfa');
-  await addTeam(admin, 'Beta');
-  await menu(admin, 'Códigos de árbitro');
   await matchText(admin.locator('.session-code'), new RegExp('^' + code + '$'));
   await admin.getByRole('button', { name: 'Ocultar código' }).click();
   await admin.getByRole('button', { name: 'Mostrar código' }).click();

@@ -7,6 +7,7 @@ const { createSessionApi } = require('./session-server');
 
 const PORT = Number(process.env.PORT || 3000);
 const siteFiles = new Map([
+  ...['bracket.css','manifest.webmanifest','sw.js','pwa.js','offline-assets.js'].map(file => ['/' + file, file]),
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/team-import.js', 'team-import.js'],
   ['/brawl-connection.js', 'brawl-connection.js'], ['/brawl-stars.js', 'brawl-stars.js'],
   ['/tournament-bracket.js', 'tournament-bracket.js'], ['/tournament-sessions.js', 'tournament-sessions.js'],
@@ -14,7 +15,7 @@ const siteFiles = new Map([
   ['/bracket-app.js', 'bracket-app.js'], ['/tournament-extras.css', 'tournament-extras.css']
 ]);
 const textTypes = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'
+  '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'
 };
 function allowedOrigins() {
   return (process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN || 'http://localhost:3000,http://localhost:8000,http://127.0.0.1:8000')
@@ -74,18 +75,19 @@ async function handleRequest(req, res, sessionApi) {
     const { status, body } = await sessionApi(sessionAction[1], req);
     return send(req, res, status, body);
   }
-  const file = siteFiles.get(req.url?.split('?')[0]);
+  const publicPath = req.url.split('?')[0].replace(/^\/challonge-clon\//, '/');
+  const file = siteFiles.get(publicPath);
   if (req.method === 'GET' && file) {
     return serveFile(req, res, file, textTypes[path.extname(file)], 'no-cache');
   }
-  if (req.method === 'GET' && req.url?.startsWith('/assets/')) {
+  if (req.method === 'GET' && publicPath.startsWith('/assets/')) {
     let assetPath;
-    try { assetPath = path.resolve(__dirname, `.${decodeURIComponent(new URL(req.url, 'http://localhost').pathname)}`); }
+    try { assetPath = path.resolve(__dirname, `.${decodeURIComponent(new URL(publicPath, 'http://localhost').pathname)}`); }
     catch { return send(req, res, 400, { code: 'INVALID_ASSET_PATH', message: 'La ruta del recurso no es válida.' }); }
     const assetRoot = path.resolve(__dirname, 'assets') + path.sep;
     if (!assetPath.startsWith(assetRoot)) return send(req, res, 404, { code: 'NOT_FOUND', message: 'Recurso no encontrado.' });
-    const contentTypes = { '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.json': 'application/json; charset=utf-8', '.otf': 'font/otf', '.png': 'image/png' };
-    const isVendorScript = assetPath === path.join(assetRoot, 'vendor', 'qrcode-2.0.4.js');
+    const contentTypes = { '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.json': 'application/json; charset=utf-8', '.ttf': 'font/ttf', '.otf': 'font/otf', '.png': 'image/png' };
+    const isVendorScript = ['qrcode-2.0.4.js', 'xlsx-0.20.3.min.js'].some(name => assetPath === path.join(assetRoot, 'vendor', name));
     const contentType = isVendorScript ? textTypes['.js'] : contentTypes[path.extname(assetPath).toLowerCase()];
     if (!contentType) return send(req, res, 404, { code: 'NOT_FOUND', message: 'Recurso no encontrado.' });
     try {
