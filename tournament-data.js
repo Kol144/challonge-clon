@@ -103,6 +103,9 @@
     return {
       id: normalizeString(raw.id, 64) || 'match-' + newId(),
       teamIds,
+      schedule: raw.schedule && Number.isFinite(Date.parse(raw.schedule.start)) && Number.isInteger(raw.schedule.minutes) &&
+        raw.schedule.minutes > 0 && raw.schedule.minutes <= 1440 ? { start:new Date(raw.schedule.start).toISOString(),
+          minutes:raw.schedule.minutes, zone:normalizeString(raw.schedule.zone,80) } : undefined,
       resultHistory: Array.isArray(raw.resultHistory)
         ? raw.resultHistory
             .slice(-30)
@@ -172,17 +175,35 @@
   function pruneBattles(battles) {
     return BrawlStarsData.mergeBattles(Array.isArray(battles) ? battles : [], MAX_STORED_BATTLES);
   }
+  function theme(input) {
+    const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : null;
+    const image = value => typeof value === 'string' && value.length < 240000 && /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(value) ? value : null;
+    return {primary:color(input?.primary),secondary:color(input?.secondary),
+      cards:['rounded','outline'].includes(input?.cards)?input.cards:'standard', logo:image(input?.logo), background:image(input?.background)};
+  }
+
   function normalizeTournament(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const name = normalizeString(raw.name, 48);
     if (!name) return null;
     const teams = Array.isArray(raw.teams) ? raw.teams.slice(0, 512).map(normalizeTeam).filter(Boolean) : [];
-    const rounds = Array.isArray(raw.rounds)
+    let rounds = Array.isArray(raw.rounds)
       ? raw.rounds.slice(0, 512).map(normalizeRound).filter(Boolean)
       : [];
     const battles = Array.isArray(raw.apiBattles)
       ? raw.apiBattles.slice(0, 120).map(normalizeBattle).filter(Boolean)
       : [];
+    if (raw.format === 'ffa') {
+      const known = new Set(teams.map(team => team.id));
+      rounds = (raw.rounds || []).slice(0,16).map((round,index) => ({name:'RONDA '+(index+1),format:'ffa',
+        matches:(round.matches || []).map(m => {
+          if (!Array.isArray(m.teamIds) || m.teamIds.length < 2 || m.teamIds.length > 16 || m.teamIds.some(id=>!known.has(id))) {
+            throw new Error('Participantes Free For All inválidos.');
+          }
+          return {id:normalizeString(m.id,64),teamIds:[...m.teamIds],places:FreeForAll.validPlaces(m.places,m.teamIds.length)?[...m.places]:null};
+        })
+      }));
+    }
     const normalized = {
       id: normalizeString(raw.id, 64) || newId(),
       name,
@@ -194,6 +215,8 @@
       rounds,
       format: TournamentBracket.normalizeFormat(raw.format),
       rules: CompetitionRules.rules(raw.rules),
+      ...(raw.theme && {theme:theme(raw.theme)}),
+      ...(raw.format === 'ffa' && {ffa:FreeForAll.config(raw.ffa)}),
       pairing: TournamentBracket.normalizePairing(raw.pairing, raw.format),
       scoring: TournamentBracket.normalizeScoring(raw.scoring),
       groups: Array.isArray(raw.groups)
@@ -248,6 +271,12 @@
         round && Array.isArray(round.matches) && round.matches.length > 0 && round.matches.length <= 256,
       );
       for (const match of round.matches) {
+        if (raw.format === 'ffa') {
+          verify(match && validId(match.id) && !matches.has(match.id) && Array.isArray(match.teamIds) && match.teamIds.length >= 2 && match.teamIds.length <= 16 &&
+            new Set(match.teamIds).size === match.teamIds.length && match.teamIds.every(id=>ids.has(id)) &&
+            (match.places === null || FreeForAll.validPlaces(match.places,match.teamIds.length)));
+          matches.add(match.id); continue;
+        }
         verify(
           match &&
             validId(match.id) &&
@@ -270,5 +299,5 @@
     verify(normalized.rounds.length === raw.rounds.length);
     return normalized;
   }
-  globalThis.TournamentData = { newId, normalizeString, normalizeTournament, pruneBattles, portable };
+  globalThis.TournamentData = { theme, newId, normalizeString, normalizeTournament, pruneBattles, portable };
 })();

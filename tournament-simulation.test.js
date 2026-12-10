@@ -14,7 +14,8 @@ for (const format of Object.keys(engine.FORMATS)) {
       }
       assert.ok(t.rounds.flatMap(round => round.matches).every(match => engine.matchDecided(match, true)));
       assert.ok(t.rounds.flatMap(round => round.matches).filter(match => !match.bye)
-        .every(match => match.scores.every(value => Number.isInteger(value) && value <= 3)));
+        .every(match => format === 'ffa' ? require('./free-for-all').validPlaces(match.places,match.teamIds.length) :
+          match.scores.every(value => Number.isInteger(value) && value <= 3)));
       assert.equal(t.trackingEnabled, undefined);
     }
   });

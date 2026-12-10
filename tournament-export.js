@@ -24,6 +24,11 @@
   }
 
   function bracketSvg(tournament) {
+    if (tournament.format === 'ffa') {
+      const names = new Map(tournament.teams.map(team=>[team.id,team.name]));
+      const lines = tournament.rounds.flatMap(round=>[round.name,...round.matches.flatMap((m,j)=>['Enfrentamiento '+(j+1), ...m.teamIds.map((id,i)=>(m.places?.[i] || '—') + ' · '+names.get(id))])]);
+      return svgDocument(1000,90+lines.length*28,tournament.name,lines.map((line,i)=>'<text fill="white" x="30" y="'+(45+i*28)+'">'+xml(line)+'</text>').join(''));
+    }
     const { rounds, edges } = engine.bracketLayout(tournament);
     const teams = new Map(tournament.teams.map(team => [team.id, team.name]));
     const cardWidth = nameWidth([...teams.values()]) + 45;
@@ -61,6 +66,7 @@
   }
 
   function standings(tournament) {
+    if (tournament.format === 'ffa') return globalThis.FreeForAll.standings(tournament);
     const format = engine.normalizeFormat(tournament.format);
     const champion = engine.championOf(tournament);
     const stats = new Map(engine.rankTeams(tournament).map(team => [team.id, {
@@ -136,6 +142,13 @@
 
   function resultsCsv(tournament) {
     const teams = new Map(tournament.teams.map(team => [team.id, team.name]));
+    if (tournament.format === 'ffa') {
+      const rows = [['Ronda','Enfrentamiento','Equipo','Posición']];
+      for (const round of tournament.rounds) for (const [j,m] of round.matches.entries()) {
+        m.teamIds.forEach((id,i)=>rows.push([round.name,j+1,teams.get(id),m.places?.[i]]));
+      }
+      return '\uFEFF'+rows.map(csvRow).join('\r\n');
+    }
     const rows = [['Ronda', 'Equipo 1', 'Equipo 2', 'Serie', 'Marcador 1', 'Marcador 2', 'Ganador', 'Estado']];
     for (const round of tournament.rounds || []) for (const match of round.matches || []) {
       rows.push([round.name, teams.get(match.teamIds[0]), teams.get(match.teamIds[1]),

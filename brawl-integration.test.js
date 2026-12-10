@@ -27,12 +27,13 @@ test('simulated public Edge requests, CORS, quota, profile, history and failures
   let auth = 'ok';
   let upstreamStatus = 200;
   let quotaStatus = 200;
-  let upstreamCalls = 0;
+  let upstreamCalls = 0, quotaCalls = 0;
   let drop = false;
   const handler = createHandler({
     origin, token: 'server-only', serviceKey: 'database-only', projectUrl: project,
     fetcher: async (url, opts) => {
       if (url.startsWith(project)) {
+        quotaCalls++;
         assert.equal(opts.headers.Authorization, 'Bearer database-only');
         assert.ok(url.endsWith('/rest/v1/rpc/consume_public_brawl_quota'));
         return Response.json(auth, { status: quotaStatus });
@@ -56,14 +57,16 @@ test('simulated public Edge requests, CORS, quota, profile, history and failures
   assert.equal(profiles[0].status, 200);
   assert.equal((await profiles[1].json()).name, 'Jugador simulado');
   assert.equal(upstreamCalls, 1);
+  assert.equal(quotaCalls, 1);
   assert.deepEqual(await (await request(tag, 'battlelog')).json(), { items: [] });
   auth = 'minute';
-  assert.equal((await request()).status, 429);
+  assert.equal((await request()).status, 200);
+  assert.equal((await request(second)).status, 429);
   auth = 'ok';
   quotaStatus = 500;
-  assert.equal((await request()).status, 500);
+  assert.equal((await request(second)).status, 500);
   quotaStatus = 403;
-  assert.equal((await request()).status, 500);
+  assert.equal((await request(second)).status, 500);
   quotaStatus = 200;
   upstreamStatus = 404;
   assert.equal((await request(second)).status, 404);
@@ -186,4 +189,15 @@ test('simulated tournament and team forms save validated tags and reject duplica
   await submit('#team-form');
   assert.equal(current().teams.length, 1);
   assert.match(element('#toast').textContent, /ya está inscrito/);
+});
+
+test('la copia de perfil consultada sin red incluye la fecha y evita otra petición', async () => {
+  const values = new Map(), navigator = { onLine:true };
+  let requests=0;
+  const context={ navigator, Response, AbortSignal, localStorage:{ getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v) },
+    fetch:async()=>{requests++;return Response.json({name:'Paz'});} };
+  vm.runInNewContext(fs.readFileSync('brawl-connection.js','utf8'),context);
+  await context.BrawlConnection.request('PPY','profile'); navigator.onLine=false;
+  const stored=await context.BrawlConnection.request('PPY','profile');
+  assert.equal(stored.name,'Paz');assert.ok(stored.cachedAt);assert.equal(requests,1);
 });

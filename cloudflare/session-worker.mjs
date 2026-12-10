@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { createHash } from 'node:crypto';
 import service from '../session-service.js';
 
-const route = /^\/api\/sessions\/(create|join|recover|read|manage|save|result)$/;
+const route = /^\/api\/sessions\/(capabilities|create|join|recover|read|manage|save|result)$/;
 const privateHeaders = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 
 function createRooms(sql) {

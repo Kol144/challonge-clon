@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash, randomInt, randomUUID } = require('node:crypto');
+const ffa = require('./free-for-all');
 const bracket = require('./tournament-bracket');
 const brawl = require('./brawl-stars');
 
@@ -64,6 +65,12 @@ function validateSnapshot(state) {
     return true;
   };
   const validMatch = match => {
+    if (state.format === 'ffa') {
+      if (!validId(match?.id) || matches.has(match.id) || !Array.isArray(match.teamIds) || match.teamIds.length < 2 || match.teamIds.length>16 ||
+        new Set(match.teamIds).size !== match.teamIds.length || !match.teamIds.every(id=>teams.has(id)) ||
+        (match.places !== null && !ffa.validPlaces(match.places,match.teamIds.length))) return false;
+      matches.add(match.id); return true;
+    }
     if (!validId(match?.id) || matches.has(match.id) || !Array.isArray(match.teamIds) ||
         match.teamIds.length !== 2 || !teams.has(match.teamIds[0]) ||
         (match.teamIds[1] !== null && (!teams.has(match.teamIds[1]) || match.teamIds[1] === match.teamIds[0]))) return false;
@@ -127,7 +134,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
   function view(room, actor, knownRevision) {
     const result = {
       id: room.id, role: actor ? 'referee' : 'owner', revision: room.revision,
-      finished: room.finished
+      finished: room.finished, queueSubject: actor ? actor.id : hash('queue:' + room.owner).slice(0,32)
     };
     if (actor?.pending) return { id: room.id, role: 'referee', pending: true, finished: room.finished };
     if (knownRevision !== room.revision) result.state = room.state;
@@ -263,6 +270,11 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     return view(saved, null, room.revision);
   }
 
+  function remember(room, credential, operation) {
+    if (operation) room.applied = [...(room.applied || []).slice(-63), { operation, credential }];
+    return store(room);
+  }
+
   function result(room, actor, body) {
     requireCondition(actor && !actor.pending && actor.canScore !== false && actor.assignments.includes(body.matchId), 403, 'No tienes permiso para este enfrentamiento.');
     const state = structuredClone(room.state);
@@ -270,6 +282,13 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     const roundIndex = state.rounds.findIndex(round => round.matches.some(match => match.id === body.matchId));
     const matchIndex = state.rounds[roundIndex]?.matches.findIndex(match => match.id === body.matchId);
     const match = state.rounds[roundIndex]?.matches[matchIndex];
+    if (state.format === 'ffa') {
+      requireCondition(match && !match.places,409,'Este enfrentamiento ya está cerrado.');
+      requireCondition(ffa.setPlaces(state,roundIndex,matchIndex,body.places),400,'Posiciones no válidas.');
+      const next = { ...room,state,revision:room.revision+1 };
+      log(next,actor.id,'result',{matchId:match.id,before:[],after:match.places});
+      return view(remember(next,actor.credential,body.operation),actor);
+    }
     requireCondition(match && !match.winnerId && !match.draw && !bracket.roundLocked(state, roundIndex),
       409, 'Este enfrentamiento ya está cerrado.');
     const before = [...(match.scores || [])];
@@ -283,7 +302,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     requireCondition(ok, 400, 'La partida o el marcador no son válidos.');
     const next = { ...room, state, revision: room.revision + 1 };
     log(next, actor.id, 'result', { matchId: match.id, before, after: match.scores });
-    return view(store(next), actor);
+    return view(remember(next, actor.credential, body.operation), actor);
   }
 
   async function handle(action, req) {
@@ -292,6 +311,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
     const bodyLimit = action === 'create' || action === 'save' ? snapshotLimit : action === 'manage' ? 32 * 1024 : 2048;
     const body = await readBody(req, bodyLimit);
     const address = req.address;
+    if (action === 'capabilities') return { ffa:true };
     if (action === 'create') return create(body, credential, address);
     if (action === 'join') return join(body, credential, address);
 
@@ -315,6 +335,12 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
       return manage(room, body);
     }
     requireCondition(action === 'save' || action === 'result', 404, 'Operación desconocida.');
+    if (body.operation !== undefined) {
+      requireCondition(typeof body.operation === 'string' && /^[a-f0-9-]{36}$/.test(body.operation), 400, 'Identificador de operación inválido.');
+      requireCondition(action === 'save' ? owner : actor && !actor.pending && actor.canScore !== false && actor.assignments.includes(body.matchId),
+        403, 'Ya no tienes permiso para esta operación.');
+      if (room.applied?.some(entry => entry.operation === body.operation && entry.credential === credential)) return view(room, actor);
+    }
     requireCondition(body.expected === room.revision, 409, 'El torneo cambió. Prueba de nuevo con el marcador actualizado.');
     if (action === 'result') return result(room, owner ? null : actor, body);
     requireCondition(owner, 403, 'Esta acción está reservada al organizador.');
@@ -334,7 +360,7 @@ function createSessionApi({ rooms, createLimiter = createRateLimit, now = Date.n
         log(next, 'owner', 'result', { matchId: match.id, before, after: match.scores });
       }
     }
-    const saved = store(next);
+    const saved = remember(next,credential,body.operation);
     return view(saved);
   }
 

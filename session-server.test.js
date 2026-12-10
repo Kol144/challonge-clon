@@ -211,3 +211,30 @@ test('la recuperación rota los dos secretos y caduca el acceso anterior', async
   assert.equal((await api('recover', key(), { room, secret, nextSecret: key() })).status, 403);
   assert.equal((await api('read', replacement, { room })).data.role, 'owner');
 });
+
+test('una propuesta reenviada se confirma una vez y se vuelven a comprobar los permisos', async t => {
+  const api = await serve(t), owner = key(), ref = key(), room = key(16);
+  const {code} = await generate(api,owner,room);
+  await api('join',ref,{code});
+  const referee = (await api('read',owner,{room})).data.referees[0].id;
+  await api('manage',owner,{room,action:'assign',referee,matches:['match-1']});
+  const proposal = {room,expected:0,matchId:'match-1',first:2,second:1,operation:require('node:crypto').randomUUID()};
+  assert.equal((await api('result',ref,proposal)).data.revision,1);
+  assert.equal((await api('result',ref,proposal)).data.revision,1);
+  await api('manage',owner,{room,action:'permission',referee,enabled:false});
+  assert.equal((await api('result',ref,proposal)).status,403);
+});
+
+test('el árbitro de Free For All entrega posiciones únicamente en un encuentro asignado', async t => {
+  const api=await serve(t), owner=key(), ref=key(), room=key(16);
+  const state={...structuredClone(snapshot),format:'ffa'}; require('./tournament-bracket').prepareRounds(state);
+  const created=await api('create',owner,{room,snapshot:state}); assert.equal(created.status,200);
+  const joined=await api('join',ref,{code:created.data.code});
+  const matchId=state.rounds[0].matches[0].id;
+  const body={room,expected:0,matchId,places:[1,2,3,4]};
+  assert.equal((await api('result',ref,body)).status,403);
+  await api('manage',owner,{room,action:'assign',referee:joined.data.queueSubject,matches:[matchId]});
+  assert.equal((await api('result',ref,{...body,places:[4,4,4,4]})).status,400);
+  const saved=await api('result',ref,body);
+  assert.deepEqual(saved.data.state.rounds[0].matches[0].places,body.places);
+});

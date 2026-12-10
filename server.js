@@ -7,7 +7,7 @@ const { createSessionApi } = require('./session-server');
 
 const PORT = Number(process.env.PORT || 3000);
 const siteFiles = new Map([
-  ...['bracket.css','manifest.webmanifest','sw.js','pwa.js','offline-assets.js','tournament-data.js','tournament-library.js','competition-rules.js'].map(file => ['/' + file, file]),
+  ...['bracket.css','manifest.webmanifest','sw.js','pwa.js','offline-assets.js','tournament-data.js','tournament-library.js','competition-rules.js','tournament-options.js','free-for-all.js'].map(file => ['/' + file, file]),
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/team-import.js', 'team-import.js'],
   ['/brawl-connection.js', 'brawl-connection.js'], ['/brawl-stars.js', 'brawl-stars.js'],
   ['/tournament-bracket.js', 'tournament-bracket.js'], ['/tournament-sessions.js', 'tournament-sessions.js'],
@@ -66,7 +66,7 @@ async function handleRequest(req, res, sessionApi) {
     return res.end();
   }
   if (req.method === 'GET' && req.url === '/healthz') return send(req, res, 200, { ok: true });
-  const sessionAction = /^\/api\/sessions\/(create|join|recover|read|manage|save|result)$/.exec(req.url);
+  const sessionAction = /^\/api\/sessions\/(capabilities|create|join|recover|read|manage|save|result)$/.exec(req.url);
   if (sessionAction) {
     const origin = req.headers.origin;
     if (origin && !corsHeaders(req)['Access-Control-Allow-Origin']) {

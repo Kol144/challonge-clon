@@ -5,13 +5,14 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  const ffa = typeof module === 'object' ? require('./free-for-all') : globalThis.FreeForAll;
   const rulesEngine = typeof module === 'object' ? require('./competition-rules') : globalThis.CompetitionRules;
   const FORMATS = Object.freeze({
     knockout: 'Eliminación directa',
     double: 'Doble eliminación',
     roundrobin: 'Liga · todos contra todos',
     swiss: 'Sistema suizo',
-    groups: 'Grupos + playoffs'
+    groups: 'Grupos + playoffs', ffa: 'Free For All'
   });
   const PAIRING_MODES = Object.freeze({ random: 'Al azar', points: 'Por puntos de la clasificación' });
   const BEST_OF = Object.freeze([1, 3, 5, 7]);
@@ -295,6 +296,7 @@
   }
 
   function updateRecords(tournament) {
+    if (tournament.format === 'ffa') return ffa.records(tournament);
     const scoring = normalizeScoring(tournament.scoring);
     const teamMap = new Map(tournament.teams.map(team => [team.id, team]));
     tournament.teams.forEach(team => { team.wins = 0; team.draws = 0; team.losses = 0; team.points = 0; });
@@ -391,6 +393,7 @@
   }
 
   function matchStarted(match) {
+    if (match.places) return true;
     return !match.bye && (!!match.winnerId || !!match.draw || !!match.apiStartedAt ||
       !!match.apiGames?.length || !!match.scores?.some(score => score > 0));
   }
@@ -516,6 +519,7 @@
   }
 
   function matchDecided(match, allowDraws) {
+    if (match && Object.hasOwn(match, "places")) return ffa.validPlaces(match.places,match.teamIds.length);
     if (!match) return false;
     if (match.bye) return !!match.teamIds?.[0] && !match.teamIds?.[1];
     const [first, second] = match.teamIds || [];
@@ -530,6 +534,7 @@
   }
 
   function restoreResults(tournament) {
+    if (tournament.format === 'ffa') return ffa.records(tournament);
     const teams = new Set(tournament.teams.map(team => team.id));
     const obsolete = new Set();
     for (const [roundIndex, round] of (tournament.rounds || []).entries()) for (const match of round.matches) {
@@ -701,6 +706,7 @@
   }
 
   function advanceRound(tournament, roundIndex) {
+    if (tournament.format === 'ffa') return ffa.advance(tournament);
     const format = normalizeFormat(tournament.format);
     if (format === 'roundrobin') return null;
     if (format === 'swiss') return advanceSwiss(tournament);
@@ -738,6 +744,13 @@
   }
 
   function championOf(tournament) {
+    if (tournament.format === 'ffa') {
+      const last = tournament.rounds.at(-1);
+      if (!last || !last.matches.every(m=>m.places)) return null;
+      const config = ffa.config(tournament.ffa);
+      if (tournament.rounds.length < config.rounds && last.matches.flatMap(m=>m.places.filter(p=>p<=config.qualify)).length >= 2) return null;
+      const [top,next] = ffa.standings(tournament); return next?.position === 1 ? null : top;
+    }
     const rounds = tournament.rounds || [];
     const format = normalizeFormat(tournament.format);
     const final = rounds.find(round => {
@@ -760,6 +773,7 @@
   }
 
   function prepareRounds(tournament) {
+    if (tournament.format === 'ffa') return ffa.prepare(tournament,shuffled(tournament.teams.map(team=>team.id)));
     const format = normalizeFormat(tournament.format);
     const ids = (tournament.teams || []).map(team => team.id);
     tournament.groups = undefined;
@@ -1065,6 +1079,8 @@
   }
 
   function render(tournament, area, options) {
+    area.onsubmit = null;
+    if (tournament.format === 'ffa') return ffa.render(tournament,area,options);
     area.bracketObserver?.disconnect();
     const escape = options.escapeHtml;
     const format = normalizeFormat(tournament.format);

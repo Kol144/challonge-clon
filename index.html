@@ -45,7 +45,7 @@
 <section id="new-screen" class="new-screen hidden"><button class="back" id="back-home">← &nbsp; Volver a mis torneos</button><main class="new-content"><div class="eyebrow">UN NUEVO RETO EMPIEZA AQUÍ</div><h1>Nombre del nuevo torneo</h1><p class="sub">Dale un nombre. El resto de la historia la escribís en la arena.</p><form id="new-form"><label for="tournament-name" class="field-label">Nombre del torneo</label><input id="tournament-name" class="name-input" maxlength="48" placeholder="Ej. Copa Starr de otoño" autocomplete="off" required><div class="form-actions"><span class="hint">Podrás cambiarlo más tarde.</span><button class="primary" type="submit">Continuar &nbsp; →</button></div></form></main></section>
 <section id="tournament" class="tournament hidden"><header class="appbar"><button class="menu-button" id="open-menu" aria-label="Abrir menú">☰</button><div class="brand"><span class="brand-mark">B</span> BRACKET BRAWL</div><div class="t-name" id="active-name"></div><nav class="tabs"><button class="tab active" data-view="bracket">Vista de bracket</button><button class="tab" data-view="standings">Clasificación general</button></nav></header><aside id="menu" class="menu hidden"><div class="menu-head"><div class="brand"><span class="brand-mark">B</span> MENÚ</div><button class="close-menu" id="close-menu" aria-label="Cerrar menú">×</button></div><nav class="menu-items"><button class="menu-item" data-page="teams"><span class="menu-icon">♟</span>Equipos</button><button class="menu-item" data-page="recent"><span class="menu-icon">◷</span>Partidas recientes</button><button class="menu-item" data-page="test-result"><span class="menu-icon">🎲</span>Resultado de prueba</button><button class="menu-item" data-page="player-search"><span class="menu-icon">⌕</span>Buscar jugador</button><div class="menu-divider"></div><button class="menu-item" id="manage-sessions" type="button">Códigos de árbitro</button>
 <button class="menu-item" id="tournament-home" type="button">Volver a mis torneos</button>
-<button class="menu-item" data-page="options"><span class="menu-icon">⚙</span>Opciones del torneo</button></nav></aside><main class="view" id="main-view"></main></section><div id="team-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="team-modal-title"><div class="modal-backdrop" data-close-team></div><section class="modal-card"><div class="modal-head"><div><div class="eyebrow">NUEVO PARTICIPANTE</div><h2 id="team-modal-title">Añadir equipo</h2></div><button class="close-menu" type="button" id="close-team-modal" aria-label="Cerrar">×</button></div><form id="team-form">
+<button class="menu-item hidden" type="button" id="pending-changes">Revisar cambios pendientes</button><button class="menu-item" data-page="options"><span class="menu-icon">⚙</span>Opciones del torneo</button></nav></aside><main class="view" id="main-view"></main></section><div id="team-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="team-modal-title"><div class="modal-backdrop" data-close-team></div><section class="modal-card"><div class="modal-head"><div><div class="eyebrow">NUEVO PARTICIPANTE</div><h2 id="team-modal-title">Añadir equipo</h2></div><button class="close-menu" type="button" id="close-team-modal" aria-label="Cerrar">×</button></div><form id="team-form">
   <div class="team-form-field">
     <label class="field-label" for="team-name">Nombre del equipo</label>
     <input class="name-input" id="team-name" maxlength="40" required placeholder="Nombre del equipo">
@@ -80,13 +80,13 @@
 <h2 id="library-title">Copias, plantillas y papelera</h2>
 <label class="field-label">Importar torneo JSON<input type="file" id="import-json" accept=".json,application/json"></label>
 <div id="library-entries"></div><form method="dialog"><button class="menu-item">Cerrar</button></form></dialog>
-<script src="./team-import.js"></script><script src="./brawl-connection.js"></script><script src="./brawl-stars.js"></script><script src="./competition-rules.js"></script><script src="./tournament-bracket.js"></script>
+<script src="./team-import.js"></script><script src="./brawl-connection.js"></script><script src="./brawl-stars.js"></script><script src="./free-for-all.js"></script><script src="./competition-rules.js"></script><script src="./tournament-bracket.js"></script>
 <script src="./sessions-config.js"></script>
 <script src="./tournament-sessions.js"></script>
 <script src="./tournament-simulation.js"></script>
 <script src="./tournament-export.js"></script>
 <script src="./tournament-data.js"></script><script src="./tournament-library.js"></script>
-<script src="./bracket-app.js"></script>
+<script src="./tournament-options.js"></script><script src="./bracket-app.js"></script>
 <div id="offline-status" role="status" hidden></div>
 <script src="./pwa.js"></script>
 </body></html>

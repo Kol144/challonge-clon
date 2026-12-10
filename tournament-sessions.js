@@ -176,6 +176,60 @@
           !content.contains(document.activeElement?.closest('select, input'))) renderManagement();
     }
 
+    function subject() { return room.id + ':' + room.queueSubject; }
+    async function transmit(entry, access) {
+      try {
+        const next = await request(entry.action, access.token, entry.body);
+        await TournamentLibrary.pending.remove(entry.key);
+        if (credential === access) accept(next);
+        return true;
+      } catch (error) {
+        if ([400,401,403,404,409,413].includes(error.status)) {
+          entry.conflict = error.message;
+          await TournamentLibrary.pending.put(entry);
+          toast('Cambio pendiente de revisión: ' + error.message);
+        } else toast('Guardado en este dispositivo. Pendiente de confirmación del servidor.');
+        return false;
+      }
+    }
+
+    async function sendChange(action, payload) {
+      const access = credential, body = { room:room.id, expected:room.revision, ...payload };
+      if (!room.queueSubject) { accept(await request(action,access.token,body)); return; }
+      body.operation = crypto.randomUUID();
+      const entry = { key:body.operation, at:Date.now(), subject:subject(), action, body };
+      try { await TournamentLibrary.pending.put(entry); }
+      catch { throw new Error('No hay espacio para conservar este cambio antes de enviarlo.'); }
+      const confirmed = navigator.onLine && await transmit(entry,access);
+      if (!confirmed && credential === access) {
+        onRoom(room,false);
+        if (!navigator.onLine) toast('Cambio pendiente en este dispositivo.');
+      }
+    }
+
+    async function flush(access) {
+      if (!room?.queueSubject || room.finished) return;
+      const entries = (await TournamentLibrary.pending.list(subject())).sort((a,b)=>a.at-b.at);
+      for (const entry of entries) {
+        if (credential !== access || busy || entry.conflict || !navigator.onLine) break;
+        if (!await transmit(entry,access)) break;
+      }
+    }
+
+    async function reviewChanges() {
+      if (!room?.queueSubject) return;
+      const entries = await TournamentLibrary.pending.list(subject());
+      if (!entries.length) return toast('Todos los cambios se han confirmado.');
+      for (const entry of entries) {
+        const detail = entry.action === 'result' ? entry.body.matchId + ' · ' + [entry.body.first,entry.body.second].join('–') : entry.body.snapshot.name;
+        if (entry.action === 'save' && confirm('¿Descargar la propuesta local de «'+detail+'»?')) {
+          TournamentExport.download('torneo-pendiente.json',TournamentLibrary.encode(entry.body.snapshot),'application/json');
+        }
+        if (confirm(detail + '\n' + (entry.conflict || 'Pendiente de confirmación') +
+            '\n¿Descartar esta propuesta? Puedes volver a introducir el resultado con la revisión actual.')) await TournamentLibrary.pending.remove(entry.key);
+      }
+    }
+
     async function refresh() {
       if (busy || polling || !room || !credential || document.hidden || !navigator.onLine) return schedule();
       const access = credential;
@@ -187,6 +241,7 @@
         disconnected = false;
         idleDelay = next.state ? 5000 : Math.min(30000, idleDelay * 1.5);
         accept(next);
+        await flush(access);
         updateConnection();
       } catch (error) {
         if (credential !== access || room !== previous || busy) return;
@@ -275,6 +330,10 @@
           access = await writeOwnerAccess(tournament.id, previous =>
             previous || { id: randomKey(16), token: randomKey(32), name: tournament.name });
         } catch { throw new Error('El navegador no pudo guardar el acceso de organizador.'); }
+        if (tournament.format === 'ffa') {
+          const features = await request('capabilities',access.token,{}).catch(()=>null);
+          if (!features?.ffa) throw new Error('Este servidor todavía no admite árbitros para Free For All.');
+        }
         let next = await request('create', access.token, { room: access.id, snapshot: tournament });
         // A local tournament can be edited between reserving its code and sharing it.
         if (showManagement && !next.finished && next.revision === 0 && tournament.rev > next.state.rev) {
@@ -477,7 +536,7 @@
     document.addEventListener('visibilitychange', refresh);
 
     return {
-      showJoin, library, connect, prepare, manage, leave,
+      showJoin, library, connect, prepare, manage, leave, reviewChanges,
       get room() { return room; },
       get working() { return busy; },
       async ensureClosed(id) {
@@ -502,16 +561,18 @@
       save(snapshot) {
         if (busy || room?.role !== 'owner' || room.finished) return false;
         void run(async () => {
-          accept(await request('save', credential.token, { room: room.id, expected: room.revision, snapshot }));
+          await sendChange('save',{ snapshot });
         }, true).then(refresh);
         return true;
+      },
+      placements(matchId,places) {
+        if (busy || room?.role !== 'referee' || room.finished || room.canScore === false || !room.assignments.includes(matchId)) return;
+        void run(()=>sendChange('result',{matchId,places})).then(refresh);
       },
       result(matchId, first, second, battleKey) {
         if (busy || room?.role !== 'referee' || room.finished || room.canScore === false || !room.assignments.includes(matchId)) return;
         void run(async () => {
-          accept(await request('result', credential.token, {
-            room: room.id, expected: room.revision, matchId, first, second, battleKey
-          }));
+          await sendChange('result',{ matchId, first, second, battleKey });
         }).then(refresh);
       }
     };

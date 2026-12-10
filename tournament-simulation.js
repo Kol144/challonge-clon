@@ -65,6 +65,20 @@
   }
 
   function play(tournament, mode) {
+    if (tournament.format === 'ffa') {
+      const ffa = globalThis.FreeForAll;
+      for (let i=0;i<16;i++) {
+        let round=tournament.rounds.at(-1);
+        if (round?.matches.every(m=>m.places)) round=ffa.advance(tournament);
+        if (!round) return;
+        for (const [j,m] of round.matches.entries()) if (!m.places) {
+          ffa.setPlaces(tournament,tournament.rounds.length-1,j,engine.shuffled(m.teamIds.map((_,k)=>k+1)));
+          if (mode === 'match') return;
+        }
+        if (mode === 'round') return;
+      }
+      return;
+    }
     const next = nextPlayable(tournament);
     if (!next) return;
     if (mode === 'match') {

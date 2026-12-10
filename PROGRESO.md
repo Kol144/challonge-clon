@@ -33,3 +33,7 @@ Se extrajeron los estilos a `bracket.css`. Los recursos esenciales se validan po
 ## Almacenamiento y biblioteca
 
 Normalización y validación separadas en `tournament-data.js`. Las exportaciones JSON pasan por una lista permitida de campos y las copias recuperables se guardan mediante transacciones de IndexedDB. La papelera conserva el torneo completo. La interfaz incluye duplicación, plantillas y restauración con confirmación y copia previa. Se conserva el formato local anterior. Las pruebas detectan claves privadas en la exportación de prueba, identificadores repetidos y archivos dañados.
+
+## Motor, organización y sincronización
+
+Se incorporaron encuentros Free For All con posiciones y empates, cruces multiequipo, acumulación de puntos, simulación y validación de árbitros. Se añadieron desempates, Elo, siembra, grupos configurables, horarios y personalización por torneo. La cola de cambios pendientes usa IndexedDB, conserva propuestas en conflicto y exige revisión y permisos en el servidor. El adaptador de Supabase agrupa las reservas de cuota con la consulta y comparte las respuestas almacenadas. 73 pruebas de Node superadas. Wrangler compila el Worker, pero el entorno no tiene sesión de Cloudflare.

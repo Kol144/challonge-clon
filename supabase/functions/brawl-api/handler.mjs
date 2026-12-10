@@ -34,6 +34,21 @@ export function createHandler({ projectUrl, token, serviceKey, origin, fetcher =
     if (inFlight.has(key)) return inFlight.get(key);
     if (inFlight.size >= 8) return { upstreamStatus: 429 };
     const task = (async () => {
+      const quota = await fetcher(projectUrl + "/rest/v1/rpc/consume_public_brawl_quota", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + serviceKey, apikey: serviceKey, "Content-Type": "application/json" },
+        body: "{}",
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!quota.ok) return { quotaError: true };
+      const permission = await quota.json();
+      if (permission === "minute" || permission === "day") {
+        const window = permission === "day" ? 86400 : 60;
+        const seconds = window - Math.floor(Date.now() / 1000) % window;
+        return { retryAfter: seconds };
+      }
+      if (permission !== "ok") return { quotaError: true };
       const response = await fetcher(upstream + encodeURIComponent("#" + tag) + (type === "battlelog" ? "/battlelog" : ""), {
         headers: { Authorization: "Bearer " + token, Accept: "application/json" },
         redirect: "error",
@@ -77,22 +92,9 @@ export function createHandler({ projectUrl, token, serviceKey, origin, fetcher =
     if (input.type !== "profile" && input.type !== "battlelog") return error(400, "INVALID_TYPE", "Tipo de consulta inválido.");
     try {
       if (!token || !serviceKey) return error(500, "NOT_CONFIGURED", "La API no está configurada.");
-      const quota = await fetcher(projectUrl + "/rest/v1/rpc/consume_public_brawl_quota", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + serviceKey, apikey: serviceKey, "Content-Type": "application/json" },
-        body: "{}",
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!quota.ok) return error(500, "QUOTA_UNAVAILABLE", "No se pudo comprobar la cuota de consultas.");
-      const permission = await quota.json();
-      if (permission === "minute" || permission === "day") {
-        const window = permission === "day" ? 86400 : 60;
-        const seconds = window - Math.floor(Date.now() / 1000) % window;
-        return error(429, "RATE_LIMITED", "Se ha alcanzado el límite de consultas.", { "Retry-After": String(seconds) });
-      }
-      if (permission !== "ok") return error(500, "QUOTA_UNAVAILABLE", "No se pudo comprobar la cuota de consultas.");
       const result = await load(tag, input.type);
+      if (result.quotaError) return error(500, "QUOTA_UNAVAILABLE", "No se pudo comprobar la cuota de consultas.");
+      if (result.retryAfter) return error(429, "RATE_LIMITED", "Se ha alcanzado el límite de consultas.", { "Retry-After": String(result.retryAfter) });
       if (result.upstreamStatus === 404) return error(404, "PLAYER_NOT_FOUND", "Jugador no encontrado.");
       if (result.upstreamStatus === 429) return error(429, "UPSTREAM_LIMIT", "Brawl Stars ha limitado las consultas.", { "Retry-After": "60" });
       if (result.upstreamStatus) return error(502, "UPSTREAM_ERROR", "Brawl Stars no pudo completar la consulta.");

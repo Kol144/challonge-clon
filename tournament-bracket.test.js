@@ -419,3 +419,44 @@ test('la actividad de un cruce incluye marcadores parciales e historial, con los
   assert.ok(Bracket.correctResult(t, 0, matchIndex, 'clear'));
   assert.equal(Bracket.hasMatchActivity(t), true);
 });
+
+test('suizo distribuye los descansos y las cabezas de serie reciben los BYE disponibles', () => {
+  const t = makeTournament(7);
+  t.format = 'swiss';
+  Bracket.prepareRounds(t);
+  const byes = [];
+  for (let i=0;i<3;i++) {
+    const round = t.rounds[i];
+    byes.push(round.matches.find(m=>m.bye).teamIds[0]);
+    round.matches.forEach((m,j)=>{if(!m.bye) Bracket.setWinner(t,i,j,m.teamIds[0]);});
+    Bracket.advanceRound(t,i);
+  }
+  assert.equal(new Set(byes).size,3);
+  t.format = 'knockout'; t.rules = { seeds:t.teams.map(team=>team.id) }; Bracket.prepareRounds(t);
+  assert.equal(t.rounds[0].matches.find(m=>m.bye).teamIds[0],t.teams[0].id);
+});
+
+test('Elo se reconstruye desde resultados confirmados y se mantiene al repetir la consulta', () => {
+  const t = makeTournament(2); t.rules = { elo:true, initial:1500, k:32 };
+  Bracket.prepareRounds(t);
+  const match = t.rounds[0].matches[0];
+  const analyze = () => require('./competition-rules').analyze(t,m=>Bracket.matchDecided(m,true));
+  assert.equal(analyze().get(match.teamIds[0]).history.length,0);
+  Bracket.setWinner(t,0,0,match.teamIds[0]);
+  assert.equal(analyze().get(match.teamIds[0]).elo,1516);
+  assert.equal(analyze().get(match.teamIds[1]).elo,1484);
+  assert.equal(analyze().get(match.teamIds[0]).history.length,1);
+});
+
+test('Free For All conserva empates, cruces multiequipo y recalcula tras una corrección', () => {
+  const t = makeTournament(8); t.format='ffa'; t.ffa={ size:4, rounds:2, qualify:2, points:[8,5,3,1] };
+  Bracket.prepareRounds(t);
+  const ffa=require('./free-for-all');
+  assert.ok(t.rounds[0].matches.every(m=>m.teamIds.length===4));
+  assert.equal(ffa.setPlaces(t,0,0,[1,1,2,4]),false);
+  assert.equal(ffa.setPlaces(t,0,0,[1,1,3,4]),true);
+  ffa.setPlaces(t,0,1,[1,2,3,4]); ffa.advance(t);
+  assert.equal(t.rounds[1].matches[0].teamIds.length,4);
+  ffa.setPlaces(t,0,0,[1,2,4,3]); assert.equal(t.rounds.length,2);
+  ffa.setPlaces(t,0,0,[3,2,1,4]); assert.equal(t.rounds.length,1);
+});

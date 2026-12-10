@@ -7,6 +7,17 @@
   let pausedUntil = 0;
   const rateMessage = 'Se alcanzó el límite de consultas. Espera antes de volver a intentarlo.';
 
+  const storageKey = 'bracket-public-profiles-v1';
+  function savedProfiles() {
+    try { return JSON.parse(localStorage.getItem(storageKey)) || []; } catch { return []; }
+  }
+  function retain(key,data) {
+    try {
+      const entries = savedProfiles().filter(item=>item.key!==key);
+      entries.unshift({key,data,at:Date.now()});
+      localStorage.setItem(storageKey,JSON.stringify(entries.slice(0,20)));
+    } catch { /* Live data is available even if the device has no space for a cache. */ }
+  }
   async function load(tag, type) {
     let response;
     try {
@@ -37,11 +48,17 @@
 
   async function request(tag, type) {
     const key = type + ':' + tag;
+    if (root.navigator?.onLine === false) {
+      const copy = savedProfiles().find(item=>item.key===key);
+      if (copy) return { ...copy.data, cachedAt:copy.at };
+      throw new Error('No hay una copia local de esta consulta.');
+    }
     const cached = cache.get(key);
     if (cached?.expires > Date.now()) return cached.data;
     if (inFlight.has(key)) return inFlight.get(key);
     if (Date.now() < pausedUntil) throw Object.assign(new Error(rateMessage), { status: 429 });
     const task = load(tag, type).then(data => {
+      retain(key,data);
       cache.set(key, { data, expires: Date.now() + (type === 'profile' ? 120000 : 30000) });
       if (cache.size > 200) cache.delete(cache.keys().next().value);
       return data;

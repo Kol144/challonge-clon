@@ -102,3 +102,14 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
 }
+
+#tournament[data-card-style="rounded"] .match { border-radius:1rem; overflow:hidden; }
+#tournament[data-card-style="outline"] .match { outline:2px solid var(--lime); outline-offset:-2px; }
+#tournament .tournament-logo { width:32px; height:32px; object-fit:contain; }
+#tournament .bracket-grid { background-image:var(--tournament-background, url('./assets/bracket-gold-texture.png')); }
+@media(max-width:600px) {
+  .options-form fieldset { min-width:0; }
+  .session-actions { flex-wrap:wrap; }
+  .table-wrap { overflow-x:auto; }
+  .menu { max-width:100vw; max-height:100dvh; overflow-y:auto; }
+}

@@ -4,8 +4,11 @@
   let connection;
   function database() {
     if (!connection) connection = new Promise((resolve, reject) => {
-      const open = indexedDB.open('bracket-brawl-library', 1);
-      open.onupgradeneeded = () => open.result.createObjectStore('entries', { keyPath: 'key' }).createIndex('group','group');
+      const open = indexedDB.open('bracket-brawl-library', 2);
+      open.onupgradeneeded = () => {
+        if (!open.result.objectStoreNames.contains('entries')) open.result.createObjectStore('entries', { keyPath: 'key' }).createIndex('group','group');
+        if (!open.result.objectStoreNames.contains('pending')) open.result.createObjectStore('pending', { keyPath: 'key' }).createIndex('subject','subject');
+      };
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         open.result.onversionchange = () => { open.result.close(); connection = null; };
@@ -14,11 +17,11 @@
     }).catch(error => { connection = null; throw error; });
     return connection;
   }
-  async function transaction(mode, action) {
+  async function transaction(mode, action, name = 'entries') {
     const db = await database();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('entries', mode);
-      const request = action(tx.objectStore('entries'));
+      const tx = db.transaction(name, mode);
+      const request = action(tx.objectStore(name));
       tx.oncomplete = () => resolve(request?.result);
       tx.onabort = () => reject(tx.error || new Error('No se pudo guardar la copia.'));
     });
@@ -48,5 +51,10 @@
     if (envelope?.schema !== 'bracket-brawl' || envelope.version !== 1) throw new Error('Versión de copia incompatible.');
     return TournamentData.portable(envelope.tournament);
   }
-  globalThis.TournamentLibrary = { entries, remove, checkpoint, encode, decode };
+  const pending = {
+    put: entry => transaction('readwrite',store => store.put(entry),'pending'),
+    list: subject => transaction('readonly',store => store.index('subject').getAll(subject),'pending'),
+    remove: key => transaction('readwrite',store => store.delete(key),'pending')
+  };
+  globalThis.TournamentLibrary = { pending, entries, remove, checkpoint, encode, decode };
 })();
