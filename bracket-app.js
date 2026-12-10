@@ -104,7 +104,7 @@ function beginTracking(){
   startTracking(t);
   toast('Torneo iniciado. Abre un cruce y empieza su seguimiento.');
 }
-function openTournament(id,{reserveRoom=true}={}){bracketZoom=null;if(!sharedTournament){$$('[data-page]').forEach(button=>button.classList.remove('hidden'));$('#manage-sessions').classList.remove('hidden');$('#manage-sessions').textContent='Códigos de árbitro'}polls.clear();selectedStandingsTeamId=null;selectedRecentPlayerTag='';activeId=id;if(trackingTimer)clearInterval(trackingTimer);$('#active-name').textContent=active().name;show('tournament');menu.classList.add('hidden');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view==='bracket'));renderPage('bracket');startTracking(active());if(reserveRoom&&!sharedTournament&&globalThis.navigator?.onLine)void sessions.connect(active())}function sampleRandom(items,count){return TournamentBracket.shuffled(items).slice(0,count)}function stripAccents(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')}function createTestResult(files){const mode=testModes[Math.floor(Math.random()*testModes.length)];return{players:sampleRandom(proPlayerPool,6),portraits:sampleRandom(files,6),mode:stripAccents(mode.name),modeIcon:mode.icon,crownIndex:Math.floor(Math.random()*6),score:Math.random()<.5?[2,0]:[1,2]}}function fitResultLabels(root) {
+function openTournament(id){bracketZoom=null;if(!sharedTournament){$$('[data-page]').forEach(button=>button.classList.remove('hidden'));$('#manage-sessions').classList.remove('hidden');$('#manage-sessions').textContent='Códigos de árbitro'}polls.clear();selectedStandingsTeamId=null;selectedRecentPlayerTag='';activeId=id;if(trackingTimer)clearInterval(trackingTimer);$('#active-name').textContent=active().name;show('tournament');menu.classList.add('hidden');$$('.tab').forEach(x=>x.classList.toggle('active',x.dataset.view==='bracket'));renderPage('bracket');startTracking(active())}function sampleRandom(items,count){return TournamentBracket.shuffled(items).slice(0,count)}function stripAccents(value){return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'')}function createTestResult(files){const mode=testModes[Math.floor(Math.random()*testModes.length)];return{players:sampleRandom(proPlayerPool,6),portraits:sampleRandom(files,6),mode:stripAccents(mode.name),modeIcon:mode.icon,crownIndex:Math.floor(Math.random()*6),score:Math.random()<.5?[2,0]:[1,2]}}function fitResultLabels(root) {
   for (const label of root.querySelectorAll('.result-player-name, .result-mode-name')) {
     const text = label.firstElementChild;
     const style = getComputedStyle(label);
@@ -868,7 +868,7 @@ function renderMatchDetails(t) {
   const match = round?.matches?.[matchIndex];
   if (!match || match.bye) return closeMatchDetails();
   const owner = canEditTournament();
-  const referee = !owner && sessions.room?.role === 'referee' && !sessions.room.finished &&
+  const referee = !owner && sessions.room?.role === 'referee' && !sessions.room.finished && sessions.room.canScore !== false &&
     sessions.room.assignments.includes(match.id) && !match.winnerId && !match.draw;
   $('#match-detail-title').textContent = round.isBronze ? 'Partido por el bronce' : round.name || 'Partido';
 

@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { createHash } from 'node:crypto';
 import service from '../session-service.js';
 
-const route = /^\/api\/sessions\/(create|join|read|manage|save|result)$/;
+const route = /^\/api\/sessions\/(create|join|recover|read|manage|save|result)$/;
 const privateHeaders = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 
 function createRooms(sql) {
@@ -17,7 +17,7 @@ function createRooms(sql) {
   };
   return {
     get: id => typeof id === 'string' ? read(sql.exec('SELECT data FROM rooms WHERE id = ?', id)) : undefined,
-    count: () => sql.exec('SELECT count(*) AS total FROM rooms').one().total,
+    count: () => sql.exec('SELECT count(*) AS total FROM rooms WHERE finished = 0').one().total,
     hasCode: code => sql.exec('SELECT 1 FROM rooms WHERE code = ? AND finished = 0 LIMIT 1', code).toArray().length > 0,
     findByCode: (code, now) => read(sql.exec(
       'SELECT data FROM rooms WHERE code = ? AND (expires = 0 OR expires > ?) AND locked = 0 AND finished = 0 LIMIT 1',

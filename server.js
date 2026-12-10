@@ -65,7 +65,7 @@ async function handleRequest(req, res, sessionApi) {
     return res.end();
   }
   if (req.method === 'GET' && req.url === '/healthz') return send(req, res, 200, { ok: true });
-  const sessionAction = /^\/api\/sessions\/(create|join|read|manage|save|result)$/.exec(req.url);
+  const sessionAction = /^\/api\/sessions\/(create|join|recover|read|manage|save|result)$/.exec(req.url);
   if (sessionAction) {
     const origin = req.headers.origin;
     if (origin && !corsHeaders(req)['Access-Control-Allow-Origin']) {

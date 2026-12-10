@@ -1,3 +1,20 @@
+# Actualización integral de Bracket Brawl
+
+Base de recuperación `83c722c`, rama `feature/bracket-brawl-improvements`. El árbol inicial estaba limpio y coincidía con GitHub. Node ejecutó 62 pruebas en 284 ms. La búsqueda local en los parches de Git de cabeceras de claves privadas, tokens de proveedores conocidos y JWT no encontró coincidencias. Su alcance es heurístico.
+
+## Orden de trabajo
+
+1. Proteger las sesiones y mantener la compatibilidad con el Worker anterior.
+2. Preparar recursos locales, respaldo, caché y recuperación de conexión.
+3. Revisar reglas, interfaz y operaciones del organizador.
+4. Ejecutar regresiones, medir y verificar el estado de cada publicación.
+
+## Sesiones
+
+La API comprueba caducidad, aprobación, asignaciones y permiso para puntuar. Permite rotar el PIN con caducidad y revocación opcionales, y recuperar el acceso de organizador con un código de un solo uso. Solo los hashes de recuperación se guardan en el servidor. Las salas finalizadas siguen disponibles y liberan capacidad. El cliente solicita una sala al abrir Códigos de árbitro. El Worker anuncia sus nuevas capacidades antes de que la interfaz muestre los controles. Se ejecutaron 64 pruebas con éxito.
+
+## Historial anterior al punto de recuperación
+
 # Bracket Brawl — estado de trabajo
 
 - Rama local `feature/private-tournament-sessions`, basada en `29b6d38`. La rama `freebuff-development` ya está incorporada en el historial de base. Se recuperaron de `4725bfc` la construcción compartida de rondas, el índice de equipos para recalcular resultados y las mejoras de gestión de equipos y clasificación por grupos, adaptadas a la versión actual. Se conservaron las tarjetas, efectos y plantillas de resultados vigentes.

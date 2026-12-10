@@ -32,10 +32,10 @@
   let browserRefereeToken;
   function refereeToken(preferred) {
     try {
-      const stored = localStorage.getItem(REFEREE_KEY);
+      const stored = sessionStorage.getItem(REFEREE_KEY) || localStorage.getItem(REFEREE_KEY);
       if (/^[a-f0-9]{64}$/.test(stored)) return stored;
       browserRefereeToken ??= preferred || randomKey(32);
-      localStorage.setItem(REFEREE_KEY, browserRefereeToken);
+      sessionStorage.setItem(REFEREE_KEY, browserRefereeToken);
     } catch { browserRefereeToken ??= preferred || randomKey(32); }
     return browserRefereeToken;
   }
@@ -102,6 +102,11 @@
     let polling = false;
     let disconnected = false;
     let dialogCycle = 0;
+    let timer, idleDelay = 5000;
+    function schedule(delay = idleDelay) {
+      clearTimeout(timer);
+      if (room && !room.finished && !document.hidden && navigator.onLine) timer = setTimeout(refresh, delay);
+    }
 
     function message(text) {
       status.textContent = text;
@@ -135,11 +140,20 @@
       room = next;
       if (next.role === 'referee') refereeToken(access.token);
       storeActive(access);
-      if (dialog.open) dialog.close();
-      onRoom(next, true);
+      disconnected = false;
+      idleDelay = 5000;
+      schedule();
+      if (next.pending) {
+        open('pending', 'Pendiente de aprobación');
+        content.innerHTML = '<p>El organizador debe aprobar tu acceso al torneo.</p><button class="menu-item" data-close-session>Salir</button>';
+      } else {
+        if (dialog.open) dialog.close();
+        onRoom(next, true);
+      }
     }
 
     function leave() {
+      clearTimeout(timer);
       credential = null;
       room = null;
       storeActive(null);
@@ -150,18 +164,20 @@
     function accept(next) {
       const previous = room;
       room = { ...previous, ...next };
-      if (next.state || previous.finished !== room.finished ||
+      if (previous.pending && !next.pending && next.state) return enter(credential, next);
+      if (next.pending) return;
+      if (next.state || previous.canScore !== room.canScore || previous.finished !== room.finished ||
           JSON.stringify(previous.assignments) !== JSON.stringify(room.assignments)) {
         onRoom(room, false);
       }
       if (dialog.open && view === 'manage' &&
           (next.state || previous.code !== room.code || previous.finished !== room.finished ||
            previous.locked !== room.locked || JSON.stringify(previous.referees) !== JSON.stringify(room.referees)) &&
-          !content.contains(document.activeElement?.closest('select'))) renderManagement();
+          !content.contains(document.activeElement)) renderManagement();
     }
 
     async function refresh() {
-      if (busy || polling || !room || !credential || document.hidden) return;
+      if (busy || polling || !room || !credential || document.hidden || !navigator.onLine) return schedule();
       const access = credential;
       const previous = room;
       polling = true;
@@ -169,6 +185,7 @@
         const next = await request('read', access.token, { room: access.id, knownRevision: room.revision });
         if (credential !== access || room !== previous || busy) return;
         disconnected = false;
+        idleDelay = next.state ? 5000 : Math.min(30000, idleDelay * 1.5);
         accept(next);
         updateConnection();
       } catch (error) {
@@ -178,16 +195,18 @@
           toast('El organizador ha cerrado tu acceso a la sesión.');
         } else {
           disconnected = true;
+          idleDelay = Math.min(60000, idleDelay * 2);
           updateConnection();
         }
       } finally {
         polling = false;
+        schedule();
       }
     }
 
     function updateConnection() {
       const indicator = dialog.querySelector('[data-session-connection]');
-      if (indicator) indicator.textContent = disconnected || !navigator.onLine ? 'Reconectando…' : 'Conectado';
+      if (indicator) indicator.textContent = !navigator.onLine ? 'Sin conexión' : disconnected ? 'Reconectando…' : 'Última consulta correcta';
     }
 
     function showJoin(prefill = '') {
@@ -214,6 +233,28 @@
       content.innerHTML = rooms.length ? '<div class="session-list">' + rooms.map(item =>
         '<button class="menu-item" type="button" data-open-room="' + escape(item.id) + '">' +
         escape(item.name) + '</button>').join('') + '</div>' : '<p>Aún no hay sesiones abiertas en este navegador.</p>';
+      content.insertAdjacentHTML('beforeend', '<button class="menu-item" data-recover>Recuperar acceso de organizador</button>');
+    }
+
+    function recoveryCode(id) {
+      const secret = randomKey(32);
+      const full = id + '.' + secret;
+      if (prompt('Guarda este código fuera del navegador. Confirma la copia escribiendo GUARDADO.\n\n' + full) !== 'GUARDADO') return null;
+      return secret;
+    }
+
+    async function recover() {
+      const value = prompt('Introduce tu código de recuperación.')?.trim();
+      if (!value) return;
+      if (!/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(value)) throw new Error('El código de recuperación no tiene el formato esperado.');
+      const [id, secret] = value.split('.');
+      const nextSecret = recoveryCode(id);
+      if (!nextSecret) return;
+      const token = randomKey(32);
+      const next = await request('recover', token, { room: id, secret, nextSecret });
+      const access = { id, token, ready: true, name: next.state.name };
+      enter(access, next);
+      await writeOwnerAccess(next.state.id, () => access);
     }
 
     function prepare(getTournament) {
@@ -257,6 +298,17 @@
         .map(match => [match.id, round.name + ' · ' + match.teamIds.map(id => names.get(id)).join(' — ')]));
     }
 
+    function controlPanel(button) {
+      if (!room.controlsVersion) return '';
+      return `<label class="field-label">Duración del nuevo PIN<select class="name-input" id="pin-hours">
+        <option value="24">24 horas</option><option value="1">1 hora</option><option value="168">7 días</option><option value="0">Sin caducidad</option></select></label>
+        <label><input id="pin-revoke" type="checkbox"> Cerrar también las sesiones de los árbitros</label>
+        ${button('rotate','Regenerar PIN')}
+        ${room.codeExpiresAt ? '<p>Caducidad: ' + escape(new Date(room.codeExpiresAt).toLocaleString()) + '</p>' : ''}
+        ${button('approval',room.approval ? 'Permitir acceso directo' : 'Exigir aprobación para entrar')}
+        ${button('recovery','Generar código de recuperación')}`;
+    }
+
     function renderManagement() {
       if (room?.role !== 'owner') return;
       const matches = listMatches(room.state);
@@ -273,17 +325,32 @@
             <button type="button" class="menu-item" data-copy-code>Copiar código</button>
             <button type="button" class="menu-item" data-qr-code>Ver código QR</button>
             ${room.locked ? button('unlock', 'Permitir conexiones') : button('lock', 'Bloquear conexiones')}
+            ${controlPanel(button)}
             ${button('finish', 'Finalizar torneo')}
           </div><div id="session-qr"></div>`}
         <h3>Árbitros</h3>
         ${room.referees.map((item, index) => `<div class="session-member"><strong>${escape(item.name)}${nameCounts.get(item.name) > 1 ? ' · #' + (item.number ?? index + 1) : ''}</strong>
-          <small>${item.online ? 'Conectado' : 'Sin conexión reciente'}</small>
+          <small>${item.pending ? 'Pendiente de aprobación' : item.lastSeen ? 'Última actividad: ' + escape(new Date(item.lastSeen).toLocaleTimeString()) : item.online ? 'Actividad reciente' : 'Sin actividad reciente'}</small>
           ${room.finished ? '' : `<label class="field-label" for="assign-${escape(item.id)}">Enfrentamientos asignados</label>
             <select id="assign-${escape(item.id)}" class="name-input" multiple>
               ${matches.map(([id, label]) => `<option value="${escape(id)}"${item.assignments.includes(id) ? ' selected' : ''}>${escape(label)}</option>`).join('')}
             </select><div class="session-actions">${button('assign', 'Guardar asignaciones', item.id)}
-            ${button('revoke', 'Expulsar', item.id)}</div>`}
+            ${room.controlsVersion ? button('permission',item.canScore ? 'Solo lectura' : 'Permitir marcadores',item.id) : ''}
+            ${item.pending ? button('approve','Aprobar acceso',item.id) : ''}${button('revoke', 'Expulsar', item.id)}</div>`}
           </div>`).join('') || '<p>Aún no se ha unido ningún árbitro.</p>'}`;
+      if (room.audit?.length) {
+        const list = document.createElement('details');
+        const title = document.createElement('summary');
+        title.textContent = 'Historial de acciones';
+        list.append(title);
+        for (const entry of [...room.audit].reverse()) {
+          const line = document.createElement('p');
+          const actor = room.referees.find(member => member.id === entry.actor)?.name || (entry.actor === 'owner' ? 'Organizador' : entry.actor);
+          line.textContent = [new Date(entry.at).toLocaleString(), actor, entry.action, entry.matchId, entry.before?.join('–'), entry.after?.join('–')].filter(Boolean).join(' · ');
+          list.append(line);
+        }
+        content.append(list);
+      }
       updateConnection();
     }
 
@@ -308,6 +375,7 @@
     dialog.addEventListener('close', () => {
       if (dialog.open) return;
       dialogCycle += 1;
+      if (view === 'pending' && room?.pending) leave();
       source = null;
       content.replaceChildren();
     });
@@ -360,6 +428,7 @@
       }
       message('');
       void run(async () => {
+        if (button.matches('[data-recover]')) return recover();
         if (button.matches('[data-reveal-code]')) {
           shown = !shown;
           renderManagement();
@@ -384,8 +453,17 @@
           const { manage: action, referee } = button.dataset;
           if (action === 'finish' && !confirm('¿Finalizar el torneo? Se cerrarán los marcadores y se desactivará el código.')) return;
           if (action === 'revoke' && !confirm('¿Expulsar a este árbitro del torneo?')) return;
+          const options = {};
+          if (action === 'rotate') {
+            options.hours = Number(content.querySelector('#pin-hours').value);
+            options.revoke = content.querySelector('#pin-revoke').checked;
+          } else if (action === 'recovery') {
+            options.secret = recoveryCode(room.id);
+            if (!options.secret) return;
+          } else if (action === 'approval') options.enabled = !room.approval;
+          else if (action === 'permission') options.enabled = !room.referees.find(member => member.id === referee)?.canScore;
           const selected = action === 'assign' ? document.getElementById('assign-' + referee).selectedOptions : [];
-          const next = await request('manage', credential.token, { room: room.id, action, referee,
+          const next = await request('manage', credential.token, { room: room.id, action, referee, ...options,
             matches: [...selected].map(option => option.value) });
           accept(next);
           renderManagement();
@@ -393,9 +471,9 @@
       });
     });
 
-    setInterval(() => { void refresh(); }, 2500);
+    
     addEventListener('online', refresh);
-    addEventListener('offline', updateConnection);
+    addEventListener('offline', () => { schedule(); updateConnection(); });
     document.addEventListener('visibilitychange', refresh);
 
     return {
@@ -423,7 +501,7 @@
         return true;
       },
       result(matchId, first, second, battleKey) {
-        if (busy || room?.role !== 'referee' || room.finished || !room.assignments.includes(matchId)) return;
+        if (busy || room?.role !== 'referee' || room.finished || room.canScore === false || !room.assignments.includes(matchId)) return;
         void run(async () => {
           accept(await request('result', credential.token, {
             room: room.id, expected: room.revision, matchId, first, second, battleKey

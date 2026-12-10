@@ -167,3 +167,47 @@ test('los torneos guardados conservan su código, incluso con letras, y sus asig
   const restarted = await serve(t, { sessionDirectory: directory });
   assert.equal((await restarted('read', owner, { room })).data.code, upgraded.code);
 });
+
+test('rotación, caducidad, aprobación y permisos se aplican en el servidor', async t => {
+  let now = Date.now();
+  const api = await serve(t, { now: () => now });
+  const owner = key(), ref = key(), room = key(16);
+  const old = await generate(api, owner, room);
+  const manage = (action, options) => api('manage', owner, { room, action, ...options });
+  await manage('approval', { enabled: true });
+  const { data: pin } = await manage('rotate', { hours: 1 });
+  assert.equal((await api('join', ref, { code: old.code })).status, 404);
+  const pending = await api('join', ref, { code: pin.code });
+  assert.equal(pending.data.pending, true);
+  assert.equal(pending.data.state, undefined);
+  const id = (await api('read', owner, { room })).data.referees[0].id;
+  await manage('assign', { referee: id, matches: ['match-1'] });
+  const score = () => api('result', ref, { room, expected: 0, matchId: 'match-1', first: 2, second: 0 });
+  assert.equal((await score()).status, 403);
+  await manage('approve', { referee: id });
+  await manage('permission', { referee: id, enabled: false });
+  assert.equal((await score()).status, 403);
+  now += 3600001;
+  await api('read', owner, { room });
+  assert.equal((await api('join', key(), { code: pin.code })).status, 404);
+  await manage('permission', { referee: id, enabled: true });
+  assert.equal((await score()).status, 200);
+  assert.deepEqual((await api('read', owner, { room })).data.audit.at(-1).after, [2, 0]);
+  await manage('rotate', { hours: 0, revoke: true });
+  assert.equal((await api('read', ref, { room })).status, 403);
+});
+
+test('la recuperación rota los dos secretos y caduca el acceso anterior', async t => {
+  let now = Date.now();
+  const api = await serve(t, { now: () => now });
+  const owner = key(), replacement = key(), room = key(16), secret = key(), nextSecret = key();
+  await generate(api, owner, room);
+  const res = await api('manage', owner, { room, action: 'recovery', secret });
+  assert.equal(JSON.stringify(res.data).includes(secret), false);
+  now += 91 * 86400000;
+  assert.equal((await api('create', owner, { room, snapshot })).status, 403);
+  assert.equal((await api('read', owner, { room })).status, 403);
+  assert.equal((await api('recover', replacement, { room, secret, nextSecret })).status, 200);
+  assert.equal((await api('recover', key(), { room, secret, nextSecret: key() })).status, 403);
+  assert.equal((await api('read', replacement, { room })).data.role, 'owner');
+});
