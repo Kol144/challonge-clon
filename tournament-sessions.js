@@ -64,7 +64,7 @@
       response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(8000), redirect: 'error'
+        body: JSON.stringify(body), credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000), redirect: 'error'
       });
     } catch { throw new Error(NETWORK_MESSAGE); }
     const payload = await response.json().catch(() => null);
@@ -105,7 +105,7 @@
     let timer, idleDelay = 5000;
     function schedule(delay = idleDelay) {
       clearTimeout(timer);
-      if (room && !room.finished && !document.hidden && navigator.onLine) timer = setTimeout(refresh, dialog.open && view === 'manage' || room.role === 'referee' && !disconnected ? Math.min(delay, 6000) : delay);
+      if (room && !room.finished && !document.hidden && navigator.onLine) timer = setTimeout(refresh, !disconnected && (dialog.open && view === 'manage' || room.role === 'referee' || room.referees?.some(ref => ref.online)) ? Math.min(delay, 6000) : delay);
     }
 
     function message(text) {
@@ -173,7 +173,7 @@
       if (dialog.open && view === 'manage' &&
           (next.state || previous.code !== room.code || previous.finished !== room.finished ||
            previous.locked !== room.locked || JSON.stringify(previous.referees) !== JSON.stringify(room.referees)) &&
-          !content.contains(document.activeElement)) renderManagement();
+          !content.contains(document.activeElement?.closest('select, input'))) renderManagement();
     }
 
     async function refresh() {
@@ -480,6 +480,12 @@
       showJoin, library, connect, prepare, manage, leave,
       get room() { return room; },
       get working() { return busy; },
+      async ensureClosed(id) {
+        const access = storedRooms()[id];
+        if (!access?.id) return;
+        const remote = await request('read',access.token,{ room:access.id });
+        if (!remote.finished) throw new Error('Finaliza primero la sesión compartida desde Códigos de árbitro.');
+      },
       openTournament(id) {
         const rooms = storedRooms();
         const access = Object.hasOwn(rooms, id) ? rooms[id] : null;

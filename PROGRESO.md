@@ -29,3 +29,7 @@ La API comprueba caducidad, aprobación, asignaciones y permiso para puntuar. Pe
 ## Aplicación sin conexión
 
 Se extrajeron los estilos a `bracket.css`. Los recursos esenciales se validan por SHA-256 antes de activar la caché. Chromium se desconectó de la red, recargó el sitio, creó un torneo y leyó archivos reales XLSX, XLS, ODS y CSV. Se corrigió la navegación con fragmentos al recargar sin conexión. El lector conserva la versión y la integridad SHA-384 originales y su licencia Apache 2.0. Las fuentes y los iconos también son locales.
+
+## Almacenamiento y biblioteca
+
+Normalización y validación separadas en `tournament-data.js`. Las exportaciones JSON pasan por una lista permitida de campos y las copias recuperables se guardan mediante transacciones de IndexedDB. La papelera conserva el torneo completo. La interfaz incluye duplicación, plantillas y restauración con confirmación y copia previa. Se conserva el formato local anterior. Las pruebas detectan claves privadas en la exportación de prueba, identificadores repetidos y archivos dañados.

@@ -1,5 +1,5 @@
 self.BRACKET_OFFLINE = {
-  "version": "04bf747056bf863e3bd3",
+  "version": "da545558f48b23978776",
   "assets": {
     "assets/Bangers.ttf": "a5ad3f06658ecd92705c3499cf000ff5b0c0c6f49641f7b3a6531dcee4bdb4c0",
     "assets/bracket-gold-texture.png": "f4ca26aef98a9cf95b1c9823a1b76ebfa62f03d6fd892e1b975e258f2e3a1e79",
@@ -18,19 +18,22 @@ self.BRACKET_OFFLINE = {
     "assets/spray-letters.otf": "7b206de6cddcfa4e085de7f24bb266481866a36a8ce6da37c641911608b5fd90",
     "assets/vendor/qrcode-2.0.4.js": "79ec86f82856005b1c887905cfccfcfbec3821ca61c7fd5a952faa5f778f791c",
     "assets/vendor/xlsx-0.20.3.min.js": "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41",
-    "bracket-app.js": "7edeedfbee322aa63d0bd36aa494cf1129ae81dd542fec5999232ec31125e2fa",
+    "bracket-app.js": "7033a2e318618408488fbf9b178c4d5d2f76487af57fa602f755da21c1928f9e",
     "bracket.css": "cd0e7adf26dd484d7b292b8271989116ddf2e612856f0d61b3d351715250fcb1",
     "brawl-connection.js": "9514ce7da7574baef6d3336bd778d39be02e71e38900350ce174f624adf18f5a",
     "brawl-stars.js": "e297bb64400a35e344f7a50e20a76365f85975cbe7a8a0dd67e536b3aab57dd1",
-    "index.html": "a940ffbbe74a5ef95d388d56c3a02fba349b0cf3d9cf25f0ed6bca0aca213324",
+    "competition-rules.js": "56b713d043caf401cf98eb256cf08d14ab95148e11c41a53bbf60f7f5ca34957",
+    "index.html": "a684f5232c03bf714e7da7438a5fa21b0e96d74032809e265637dcbbb755e0ef",
     "manifest.webmanifest": "88afbb3cb7eacbdbf9bd50dc85ac27f8a057727283251c4afe1bb1f6d60ed963",
     "pwa.js": "49a3ae2d2b85a434d0c068e0e6eb78859df8e3fce5a036f86f97944fc0d63b34",
     "sessions-config.js": "8205979787778e0011fa38da405ce54209cc31790de8d2866ebe9783986b695d",
     "team-import.js": "3414bd7d6c3cb56b2bc36bf8dcdf647932f8a5ba316e7f8a98c9d164df4b04b5",
-    "tournament-bracket.js": "3dcd4ced58b7e08917826676bfc7318fdd8cb4695188daf52d59741f934ad75b",
-    "tournament-export.js": "98379836a8edbc13540ae71d13214ecce9179511de20b91b2c3943bac477e453",
+    "tournament-bracket.js": "3ac552bc760e78caf88f2e9d22f03aba29444579e3680e135f1f15b932e9d663",
+    "tournament-data.js": "6f45fe1545b09f54342d73293a5bf6980c2cb0deee348596b8d245d0519f3dfe",
+    "tournament-export.js": "99f771e109d040aeac8d28927f6a7cdbe3ad3da8d529e14c809101c96e79b6d2",
     "tournament-extras.css": "8b1c531f7505c43042fabb1450766b38129e9b3708ad462c4cd16629101b064a",
-    "tournament-sessions.js": "884ee58836880bdd9f7001295d88b7eab79eb5e4ad280fe5eaee9ecd163cc3c7",
+    "tournament-library.js": "5d6ae339a2b8fdc93b8bd0a5534591da424d7897120a9640aaf942a238bb7485",
+    "tournament-sessions.js": "49a4dd7c7f316c4ecc5dc253d5e4dac0d771a406e66649aad7596e079e74867d",
     "tournament-simulation.js": "cdb162f3b9108db4657d971a54e8145ced542204218ce5e4a95e5302f4451843"
   }
 };

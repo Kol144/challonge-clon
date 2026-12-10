@@ -7,7 +7,7 @@ const { createSessionApi } = require('./session-server');
 
 const PORT = Number(process.env.PORT || 3000);
 const siteFiles = new Map([
-  ...['bracket.css','manifest.webmanifest','sw.js','pwa.js','offline-assets.js'].map(file => ['/' + file, file]),
+  ...['bracket.css','manifest.webmanifest','sw.js','pwa.js','offline-assets.js','tournament-data.js','tournament-library.js','competition-rules.js'].map(file => ['/' + file, file]),
   ['/', 'index.html'], ['/index.html', 'index.html'], ['/team-import.js', 'team-import.js'],
   ['/brawl-connection.js', 'brawl-connection.js'], ['/brawl-stars.js', 'brawl-stars.js'],
   ['/tournament-bracket.js', 'tournament-bracket.js'], ['/tournament-sessions.js', 'tournament-sessions.js'],

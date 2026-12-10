@@ -162,13 +162,13 @@ test('simulated tournament and team forms save validated tags and reject duplica
     querySelectorAll: selector => selector === '.player-tag-input' ? fields : [],
     addEventListener() {}, createElement: () => ({ append() {}, addEventListener() {} })
   };
-  vm.runInNewContext(script, {
+  vm.runInNewContext(fs.readFileSync('tournament-data.js', 'utf8') + '\n' + script, {
     document, window: { addEventListener() {} }, setTimeout() {}, clearInterval() {},
     requestAnimationFrame() {},
     TournamentSessions: { mount: () => ({}) },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
     BrawlStarsData: { ...api, loadPlayer: async tag => ({ name: 'Jugador ' + tag, trophies: 123, icon: { id: 1 } }) },
-    TournamentBracket: { ...bracket, render() {} }
+    CompetitionRules: require('./competition-rules'), TournamentBracket: { ...bracket, render() {} }
   });
   const submit = selector => element(selector).onsubmit({ preventDefault() {}, currentTarget: element(selector) });
   element('#tournament-name').value = 'Copa';

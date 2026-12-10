@@ -115,6 +115,7 @@
       } else if (!elimination && finished) team.status = 'Finalizado';
       else if (started && (team.played || team.stage)) team.status = 'En competición';
     }
+    const sportingOrder = engine.rankingComparator(tournament);
     function compare(a, b) {
       if (elimination) {
         const place = (a.place || Infinity) - (b.place || Infinity);
@@ -122,7 +123,7 @@
         if (place || stage) return place || stage;
         if (a.stage && a.status === 'Eliminado' && b.status === 'Eliminado') return 0;
       }
-      return engine.compareRecords(a, b);
+      return sportingOrder(a, b);
     }
     const rows = [...stats.values()].sort((a, b) => compare(a, b) || a.name.localeCompare(b.name, 'es'));
     let previous;

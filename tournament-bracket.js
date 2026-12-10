@@ -5,6 +5,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  const rulesEngine = typeof module === 'object' ? require('./competition-rules') : globalThis.CompetitionRules;
   const FORMATS = Object.freeze({
     knockout: 'Eliminación directa',
     double: 'Doble eliminación',
@@ -184,9 +185,11 @@
   function createGroupRounds(tournament) {
     const ids = shuffled(tournament.teams.map(team => team.id));
     if (ids.length < 4) return createRoundRobinRounds(ids);
-    const groups = [[], []];
-    ids.forEach((id, index) => groups[index % 2].push(id));
-    tournament.groups = groups.map((teamIds, index) => ({ name: `GRUPO ${index === 0 ? 'A' : 'B'}`, teamIds }));
+    const requested = rulesEngine.rules(tournament.rules).groupCount;
+    const count = [8,4,2].find(n => n <= requested && n * 2 <= ids.length);
+    const groups = Array.from({ length: count }, () => []);
+    ids.forEach((id, index) => groups[index % count].push(id));
+    tournament.groups = groups.map((teamIds, index) => ({ name: `GRUPO ${String.fromCharCode(65 + index)}`, teamIds }));
     const schedules = groups.map(teamIds => roundRobinSchedule(teamIds));
     const jornadas = Math.max(...schedules.map(schedule => schedule.length));
     const rounds = [];
@@ -208,10 +211,15 @@
 
   function createPlayoffRound(tournament) {
     const groups = tournament.groups || [];
-    const qualified = groups.map(group => rankTeamsOf(tournament, group.teamIds).slice(0, 2));
-    if (qualified.length < 2 || qualified.some(list => list.length < 2)) return null;
-    const qualifiers = qualified.flat().map(team => team.id);
-    const round = createSeededRound(orderForPairing(tournament, qualifiers));
+    const count = rulesEngine.rules(tournament.rules).qualifiers;
+    const qualified = groups.map(group => rankTeamsOf(tournament, group.teamIds).slice(0, count));
+    if (qualified.length < 2 || qualified.some(list => list.length < count)) return null;
+    const qualifiers = [];
+    for (let i=0; i<qualified.length; i+=2) {
+      qualifiers.push(qualified[i][0].id, qualified[i+1][count-1].id);
+      if (count === 2) qualifiers.push(qualified[i+1][0].id, qualified[i][1].id);
+    }
+    const round = createSeededRound(qualifiers);
     if (!round) return null;
     round.phase = 'playoffs';
     round.isFinal = qualifiers.length <= 2;
@@ -231,7 +239,7 @@
     const pairs = new Set();
     (tournament.rounds || []).forEach(round => (round.matches || []).forEach(match => {
       if (!match.teamIds[1]) return;
-      pairs.add([match.teamIds[0], match.teamIds[1]].sort().join('|'));
+      pairs.add(JSON.stringify([...match.teamIds].sort()));
     }));
     return pairs;
   }
@@ -241,21 +249,40 @@
     if (ids.length < 2) return null;
     const pairs = playedPairs(tournament);
     const remaining = ids.slice();
+    let bye;
+    if (remaining.length % 2) {
+      const byes = new Map();
+      for (const round of tournament.rounds || []) for (const match of round.matches) if (match.bye) {
+        const id = match.teamIds[0]; byes.set(id,(byes.get(id) || 0) + 1);
+      }
+      const minimum = Math.min(...ids.map(id => byes.get(id) || 0));
+      bye = remaining.splice(remaining.findLastIndex(id => (byes.get(id) || 0) === minimum),1)[0];
+    }
     const matches = [];
+    let repeated = false;
     while (remaining.length > 1) {
       const first = remaining.shift();
-      let index = remaining.findIndex(id => !pairs.has([first, id].sort().join('|')));
-      if (index === -1) index = 0;
+      let index = remaining.findIndex(id => !pairs.has(JSON.stringify([first,id].sort())));
+      if (index === -1) {
+        const second = remaining[0];
+        const available = (a,b) => !pairs.has(JSON.stringify([a,b].sort()));
+        const swap = matches.find(match => available(first,match.teamIds[0]) && available(second,match.teamIds[1]));
+        if (swap) {
+          const [a,b] = swap.teamIds;
+          swap.teamIds = [first,a]; matches.push(makeMatch([second,b])); remaining.shift(); continue;
+        }
+        repeated = true; index = 0;
+      }
       const second = remaining.splice(index, 1)[0];
       matches.push(makeMatch([first, second]));
     }
-    if (remaining.length) matches.push(makeMatch([remaining[0], null], { bye: true }));
+    if (bye) matches.push(makeMatch([bye, null], { bye: true }));
     return {
       name: `RONDA ${(tournament.rounds?.length || 0) + 1}`,
       teamCount: ids.length,
       matches,
       seeded: true,
-      format: 'swiss'
+      format: 'swiss', pairingNote: repeated ? 'Se repite un cruce al agotar las alternativas de intercambio.' : undefined
     };
   }
 
@@ -290,12 +317,21 @@
     }));
   }
 
+  function rankingComparator(tournament) {
+    const keys = rulesEngine.rules(tournament.rules).tie;
+    if (!keys.length) return compareRecords;
+    const records = rulesEngine.analyze(tournament, match => matchDecided(match,true));
+    return (one,two) => {
+      const a = records.get(one.id), b = records.get(two.id);
+      if (!a || !b) return 0;
+      for (const key of ['points',...keys]) if (a[key] !== b[key]) return b[key]-a[key];
+      return 0;
+    };
+  }
+
   function rankTeamsOf(tournament, teamIds) {
     const allowed = teamIds ? new Set(teamIds) : null;
-    return tournament.teams
-      .filter(team => !allowed || allowed.has(team.id))
-      .slice()
-      .sort((one, two) => compareRecords(one, two) || String(one.name).localeCompare(String(two.name), 'es'));
+    return tournament.teams.filter(team => !allowed || allowed.has(team.id)).sort(rankingComparator(tournament));
   }
 
   function compareRecords(one, two) {
@@ -656,7 +692,7 @@
     }
 
     if (winnersAlive.length && losersAlive.length && !rounds.some(round => round.bracket === 'final')) {
-      const final = { name: 'GRAN FINAL', bracket: 'final', teamCount: 2, matches: [makeMatch([winnersAlive[0], losersAlive[0]], { bracket: 'final' })], seeded: true, isFinal: true, requiresReset: true };
+      const final = { name: 'GRAN FINAL', bracket: 'final', teamCount: 2, matches: [makeMatch([winnersAlive[0], losersAlive[0]], { bracket: 'final' })], seeded: true, isFinal: true, requiresReset: rulesEngine.rules(tournament.rules).resetFinal };
       rounds.push(final);
       updateRecords(tournament);
       return final;
@@ -720,7 +756,7 @@
     const played = rounds.some(round => round.matches.some(match => match.winnerId || match.draw));
     if (!played) return null;
     const [top, next] = rankTeams(tournament);
-    return top && (!next || compareRecords(top, next) !== 0) ? top : null;
+    return top && (!next || rankingComparator(tournament)(top, next) !== 0) ? top : null;
   }
 
   function prepareRounds(tournament) {
@@ -738,7 +774,26 @@
       const first = createSwissRound(tournament);
       tournament.rounds = first ? [first] : [];
     } else {
-      const first = createInitialRound(ids);
+      const configured = rulesEngine.rules(tournament.rules).seeds;
+      const seedSet = new Set(configured);
+      const valid = new Set(ids);
+      const ranked = [...configured.filter(id => valid.has(id)), ...ids.filter(id => !seedSet.has(id))];
+      let first;
+      if (configured.length) {
+        // Standard reflected seed order: 1–8, 4–5, 2–7, 3–6.
+        let positions = [1,2];
+        while (positions.length < ranked.length) {
+          const sum = 2 * positions.length + 1;
+          positions = positions.flatMap(seed => [seed,sum-seed]);
+        }
+        first = createSeededRound(ranked);
+        first.matches = [];
+        for (let i=0; i<positions.length; i+=2) {
+          let a = ranked[positions[i]-1], b = ranked[positions[i+1]-1];
+          if (!a) [a,b] = [b,a];
+          first.matches.push(makeMatch([a,b || null],{ bye:!b }));
+        }
+      } else first = createInitialRound(ids);
       if (format === 'double' && first?.isFinal) {
         first.name = 'FINAL DE GANADORES';
         first.isFinal = false;
@@ -1159,6 +1214,6 @@
     roundLocked, affectedRounds, correctResult, battleCandidates, recordApiBattle, allowsDraw, matchStarted, preserveSeries,
     effectiveBestOf, optionalBestOf, setRoundBestOf, setMatchBestOf, bestOfOptions,
     FORMATS, PAIRING_MODES, BEST_OF, DEFAULT_SCORING, render, renderMatchDetails,
-    connections, bracketLayout, connectionPath, hasMatchActivity
+    connections, bracketLayout, connectionPath, hasMatchActivity, rankingComparator
   };
 });
